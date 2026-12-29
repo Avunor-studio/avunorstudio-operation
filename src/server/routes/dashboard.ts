@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { hasPermission } from '../../shared/permissions';
+import { hasPermission } from '../../shared/permissions.js';
 import type {
   CurrencyCode,
   DashboardDTO,
@@ -12,7 +12,7 @@ import type {
   RenewalCategory,
   RenewalDTO,
   RenewalStatus,
-} from '../../shared/types';
+} from '../../shared/types.js';
 import {
   clients,
   documents,
@@ -22,8 +22,8 @@ import {
   renewalsAssets,
   studioSettings,
   teamMembers,
-} from '../db/schema';
-import type { AppEnv } from '../lib/context';
+} from '../db/schema.js';
+import type { AppEnv } from '../lib/context.js';
 
 function toCurrency(value: string): CurrencyCode {
   if (value === 'INR' || value === 'USD' || value === 'EUR' || value === 'GBP') return value;

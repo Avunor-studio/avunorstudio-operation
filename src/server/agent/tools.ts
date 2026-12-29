@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { hasPermission, type PermissionKey } from '../../shared/permissions';
-import type { Database } from '../db/client';
+import { hasPermission, type PermissionKey } from '../../shared/permissions.js';
+import type { Database } from '../db/client.js';
 import {
   clients,
   documentItems,
@@ -11,10 +11,10 @@ import {
   projects,
   renewalsAssets,
   studioSettings,
-} from '../db/schema';
-import type { AuthContext } from '../lib/context';
-import { generateShareToken } from '../lib/crypto';
-import { calculateDocumentTotals, formatINR, getNextDocumentNumber } from '../services/gst';
+} from '../db/schema.js';
+import type { AuthContext } from '../lib/context.js';
+import { generateShareToken } from '../lib/crypto.js';
+import { calculateDocumentTotals, formatINR, getNextDocumentNumber } from '../services/gst.js';
 
 export interface ToolExecutionContext {
   db: Database;

@@ -7,17 +7,17 @@ import {
   isPermissionKey,
   resolveEffectivePermissions,
   type PermissionKey,
-} from '../../shared/permissions';
-import type { MemberStatus, RoleDTO, TeamMemberDTO } from '../../shared/types';
-import { createDb, type Database } from '../db/client';
+} from '../../shared/permissions.js';
+import type { MemberStatus, RoleDTO, TeamMemberDTO } from '../../shared/types.js';
+import { createDb, type Database } from '../db/client.js';
 import {
   memberRoles,
   projectMembers,
   roles,
   studioSettings,
   teamMembers,
-} from '../db/schema';
-import type { AppEnv } from '../lib/context';
+} from '../db/schema.js';
+import type { AppEnv } from '../lib/context.js';
 
 const DEFAULT_OWNER_EMAIL = 'owner@avunorstudio.com';
 const seededDatabaseUrls = new Set<string>();

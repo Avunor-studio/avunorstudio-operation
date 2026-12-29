@@ -1,12 +1,12 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { CurrencyCode, ExpenseDTO } from '../../shared/types';
-import type { Database } from '../db/client';
-import { clients, expenses, projects } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { getClientIp, isUuid, requirePermission } from '../middleware/auth';
+import type { CurrencyCode, ExpenseDTO } from '../../shared/types.js';
+import type { Database } from '../db/client.js';
+import { clients, expenses, projects } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { getClientIp, isUuid, requirePermission } from '../middleware/auth.js';
 
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024; // 10 MB
 

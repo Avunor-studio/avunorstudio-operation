@@ -1,12 +1,12 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { hasPermission } from '../../shared/permissions';
-import type { ClientDTO, CurrencyCode } from '../../shared/types';
-import { clients, contracts, documents, projects } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { getClientIp, isUuid, requirePermission } from '../middleware/auth';
+import { hasPermission } from '../../shared/permissions.js';
+import type { ClientDTO, CurrencyCode } from '../../shared/types.js';
+import { clients, contracts, documents, projects } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { getClientIp, isUuid, requirePermission } from '../middleware/auth.js';
 
 const currencySchema = z.enum(['INR', 'USD', 'EUR', 'GBP']);
 

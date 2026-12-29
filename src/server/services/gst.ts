@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import type { CurrencyCode } from '../../shared/types';
-import type { Database } from '../db/client';
-import { documentSequences } from '../db/schema';
+import type { CurrencyCode } from '../../shared/types.js';
+import type { Database } from '../db/client.js';
+import { documentSequences } from '../db/schema.js';
 
 const CURRENCY_LOCALE_MAP: Record<CurrencyCode, string> = {
   INR: 'en-IN',

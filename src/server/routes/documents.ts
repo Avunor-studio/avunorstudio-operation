@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { hasPermission } from '../../shared/permissions';
+import { hasPermission } from '../../shared/permissions.js';
 import type {
   ClientDTO,
   CurrencyCode,
@@ -12,7 +12,7 @@ import type {
   PaymentDTO,
   PaymentMethod,
   StudioSettingsDTO,
-} from '../../shared/types';
+} from '../../shared/types.js';
 import {
   clients,
   documentItems,
@@ -21,13 +21,13 @@ import {
   projects,
   studioSettings,
   teamMembers,
-} from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { generateShareToken } from '../lib/crypto';
-import { requireAnyPermission, requirePermission } from '../middleware/auth';
-import { calculateDocumentTotals, getNextDocumentNumber } from '../services/gst';
-import { renderDocumentPdf } from '../services/pdf';
+} from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { generateShareToken } from '../lib/crypto.js';
+import { requireAnyPermission, requirePermission } from '../middleware/auth.js';
+import { calculateDocumentTotals, getNextDocumentNumber } from '../services/gst.js';
+import { renderDocumentPdf } from '../services/pdf.js';
 
 const itemInputSchema = z.object({
   description: z.string().min(1).max(400),

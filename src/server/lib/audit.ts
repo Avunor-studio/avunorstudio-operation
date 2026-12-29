@@ -1,5 +1,5 @@
-import type { Database } from '../db/client';
-import { auditLogs } from '../db/schema';
+import type { Database } from '../db/client.js';
+import { auditLogs } from '../db/schema.js';
 
 export interface AuditLogInput {
   actorMemberId?: string | null;

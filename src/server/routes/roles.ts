@@ -4,11 +4,11 @@ import { z } from 'zod';
 import {
   ALL_PERMISSIONS,
   canManageRole,
-} from '../../shared/permissions';
-import { memberRoles, roles } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { getClientIp, isUuid, mapRoleRow, requirePermission } from '../middleware/auth';
+} from '../../shared/permissions.js';
+import { memberRoles, roles } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { getClientIp, isUuid, mapRoleRow, requirePermission } from '../middleware/auth.js';
 
 const permissionEnum = z.enum(ALL_PERMISSIONS);
 

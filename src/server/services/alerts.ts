@@ -1,5 +1,5 @@
-import type { Database } from '../db/client';
-import { studioSettings } from '../db/schema';
+import type { Database } from '../db/client.js';
+import { studioSettings } from '../db/schema.js';
 
 export interface AlertResult {
   ok: boolean;

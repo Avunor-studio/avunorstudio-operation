@@ -1,6 +1,6 @@
-import type { PermissionKey } from '../../shared/permissions';
-import type { RoleDTO, TeamMemberDTO } from '../../shared/types';
-import type { Database } from '../db/client';
+import type { PermissionKey } from '../../shared/permissions.js';
+import type { RoleDTO, TeamMemberDTO } from '../../shared/types.js';
+import type { Database } from '../db/client.js';
 
 export interface AuthContext {
   member: TeamMemberDTO;

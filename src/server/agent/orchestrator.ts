@@ -1,17 +1,17 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { hasPermission } from '../../shared/permissions';
-import type { AgentApprovalDTO, AgentApprovalStatus } from '../../shared/types';
-import type { Database } from '../db/client';
-import { agentMessages, agentThreads, agentToolApprovals } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AuthContext } from '../lib/context';
+import { hasPermission } from '../../shared/permissions.js';
+import type { AgentApprovalDTO, AgentApprovalStatus } from '../../shared/types.js';
+import type { Database } from '../db/client.js';
+import { agentMessages, agentThreads, agentToolApprovals } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AuthContext } from '../lib/context.js';
 import {
   callGeminiWithOAuth,
   type GeminiContent,
   type GeminiFunctionDeclaration,
-} from './gemini-provider';
-import { getValidGoogleAccessToken } from './oauth';
-import { canExecuteTool, getAuthorizedTools, getToolByName } from './tools';
+} from './gemini-provider.js';
+import { getValidGoogleAccessToken } from './oauth.js';
+import { canExecuteTool, getAuthorizedTools, getToolByName } from './tools.js';
 
 const MAX_TOOL_STEPS = 6;
 

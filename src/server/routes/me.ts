@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
-import type { MeResponse } from '../../shared/types';
-import { studioSettings } from '../db/schema';
-import type { AppEnv } from '../lib/context';
+import type { MeResponse } from '../../shared/types.js';
+import { studioSettings } from '../db/schema.js';
+import type { AppEnv } from '../lib/context.js';
 
 export const meRoutes = new Hono<AppEnv>();
 

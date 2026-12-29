@@ -7,15 +7,15 @@ import type {
   ContractStatus,
   CurrencyCode,
   StudioSettingsDTO,
-} from '../../shared/types';
-import type { Database } from '../db/client';
-import { clients, contracts, projects, studioSettings } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { generateShareToken } from '../lib/crypto';
-import { getClientIp, isUuid, requirePermission } from '../middleware/auth';
-import { getNextDocumentNumber } from '../services/gst';
-import { renderContractPdf } from '../services/pdf';
+} from '../../shared/types.js';
+import type { Database } from '../db/client.js';
+import { clients, contracts, projects, studioSettings } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { generateShareToken } from '../lib/crypto.js';
+import { getClientIp, isUuid, requirePermission } from '../middleware/auth.js';
+import { getNextDocumentNumber } from '../services/gst.js';
+import { renderContractPdf } from '../services/pdf.js';
 
 const currencySchema = z.enum(['INR', 'USD', 'EUR', 'GBP']);
 const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

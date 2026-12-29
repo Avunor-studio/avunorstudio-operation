@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { hasPermission } from '../../shared/permissions';
+import { hasPermission } from '../../shared/permissions.js';
 import type {
   BillingType,
   CurrencyCode,
@@ -9,8 +9,8 @@ import type {
   MilestoneStatus,
   ProjectDTO,
   ProjectStatus,
-} from '../../shared/types';
-import type { Database } from '../db/client';
+} from '../../shared/types.js';
+import type { Database } from '../db/client.js';
 import {
   clients,
   documents,
@@ -19,15 +19,15 @@ import {
   projectMilestones,
   projects,
   teamMembers,
-} from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv, AuthContext } from '../lib/context';
+} from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv, AuthContext } from '../lib/context.js';
 import {
   getClientIp,
   isUuid,
   requireAnyPermission,
   requirePermission,
-} from '../middleware/auth';
+} from '../middleware/auth.js';
 
 const projectStatusSchema = z.enum(['planned', 'active', 'on_hold', 'completed', 'archived']);
 const billingTypeSchema = z.enum(['fixed', 'milestone', 'retainer', 'hourly']);

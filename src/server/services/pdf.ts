@@ -7,9 +7,9 @@ import type {
   DocumentItemDTO,
   PaymentDTO,
   StudioSettingsDTO,
-} from '../../shared/types';
-import { buildUpiUri, formatPdfCurrency } from './gst';
-import { encodeQrMatrix } from './qr';
+} from '../../shared/types.js';
+import { buildUpiUri, formatPdfCurrency } from './gst.js';
+import { encodeQrMatrix } from './qr.js';
 
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;

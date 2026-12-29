@@ -13,7 +13,7 @@ import type {
   PublicContractDTO,
   PublicInvoiceDTO,
   StudioSettingsDTO,
-} from '../../shared/types';
+} from '../../shared/types.js';
 import {
   clients,
   contracts,
@@ -21,12 +21,12 @@ import {
   documents,
   payments,
   studioSettings,
-} from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { buildUpiUri } from '../services/gst';
-import { renderContractPdf, renderDocumentPdf } from '../services/pdf';
-import { encodeQrMatrix, qrMatrixToSvg } from '../services/qr';
+} from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { buildUpiUri } from '../services/gst.js';
+import { renderContractPdf, renderDocumentPdf } from '../services/pdf.js';
+import { encodeQrMatrix, qrMatrixToSvg } from '../services/qr.js';
 
 const signContractSchema = z.object({
   signerName: z.string().trim().min(2).max(160),

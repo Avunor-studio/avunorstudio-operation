@@ -1,8 +1,8 @@
 import { desc } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { auditLogs } from '../db/schema';
-import type { AppEnv } from '../lib/context';
-import { requirePermission } from '../middleware/auth';
+import { auditLogs } from '../db/schema.js';
+import type { AppEnv } from '../lib/context.js';
+import { requirePermission } from '../middleware/auth.js';
 
 export const auditRoutes = new Hono<AppEnv>();
 

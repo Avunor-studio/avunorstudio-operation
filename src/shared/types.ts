@@ -1,4 +1,4 @@
-import type { PermissionKey } from './permissions';
+import type { PermissionKey } from './permissions.js';
 
 export type MemberStatus = 'active' | 'invited' | 'suspended';
 export type ProjectStatus = 'planned' | 'active' | 'on_hold' | 'completed' | 'archived';

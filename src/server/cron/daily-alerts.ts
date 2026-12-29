@@ -1,9 +1,9 @@
 import { and, eq, inArray, lt, ne } from 'drizzle-orm';
-import type { CurrencyCode } from '../../shared/types';
-import type { Database } from '../db/client';
-import { alertLogs, clients, documents, renewalsAssets, studioSettings } from '../db/schema';
-import { sendEmailAlert, sendWhatsAppAlert } from '../services/alerts';
-import { formatINR } from '../services/gst';
+import type { CurrencyCode } from '../../shared/types.js';
+import type { Database } from '../db/client.js';
+import { alertLogs, clients, documents, renewalsAssets, studioSettings } from '../db/schema.js';
+import { sendEmailAlert, sendWhatsAppAlert } from '../services/alerts.js';
+import { formatINR } from '../services/gst.js';
 
 function diffDaysUtc(targetYmd: string, todayYmd: string): number {
   const targetMs = Date.parse(`${targetYmd}T00:00:00Z`);

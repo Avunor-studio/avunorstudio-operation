@@ -6,11 +6,11 @@ import type {
   AgentApprovalStatus,
   AgentMessageDTO,
   AgentThreadDTO,
-} from '../../shared/types';
-import { resolveAgentApproval, runAgentTurn } from '../agent/orchestrator';
-import { agentMessages, agentThreads, agentToolApprovals } from '../db/schema';
-import type { AppEnv } from '../lib/context';
-import { requirePermission } from '../middleware/auth';
+} from '../../shared/types.js';
+import { resolveAgentApproval, runAgentTurn } from '../agent/orchestrator.js';
+import { agentMessages, agentThreads, agentToolApprovals } from '../db/schema.js';
+import type { AppEnv } from '../lib/context.js';
+import { requirePermission } from '../middleware/auth.js';
 
 const createThreadSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),

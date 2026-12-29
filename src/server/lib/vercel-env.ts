@@ -1,4 +1,4 @@
-import { createVercelBlobBucket } from './storage';
+import { createVercelBlobBucket } from './storage.js';
 
 export function createVercelEnv(
   source: Record<string, string | undefined> = process.env,

@@ -2,24 +2,24 @@ import { eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import type { CurrencyCode, StudioSettingsDTO } from '../../shared/types';
+import type { CurrencyCode, StudioSettingsDTO } from '../../shared/types.js';
 import {
   buildGoogleOAuthUrl,
   disconnectGoogleOAuth,
   exchangeGoogleOAuthCode,
   getGoogleOAuthStatus,
-} from '../agent/oauth';
-import { studioSettings } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { decryptSecret, encryptSecret, timingSafeEqual } from '../lib/crypto';
+} from '../agent/oauth.js';
+import { studioSettings } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { decryptSecret, encryptSecret, timingSafeEqual } from '../lib/crypto.js';
 import {
   ensureSeedData,
   getClientIp,
   requireAnyPermission,
   requirePermission,
-} from '../middleware/auth';
-import { sendTestAlerts } from '../services/alerts';
+} from '../middleware/auth.js';
+import { sendTestAlerts } from '../services/alerts.js';
 
 const OAUTH_STATE_COOKIE = 'avunor_google_oauth_state';
 const DEV_COOKIE_KEY = 'dev-oauth-cookie-key';

@@ -6,18 +6,18 @@ import {
   canManageRole,
   isPermissionKey,
   type PermissionKey,
-} from '../../shared/permissions';
-import type { MemberStatus, TeamMemberDTO } from '../../shared/types';
-import type { Database } from '../db/client';
-import { memberRoles, roles, teamMembers } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
+} from '../../shared/permissions.js';
+import type { MemberStatus, TeamMemberDTO } from '../../shared/types.js';
+import type { Database } from '../db/client.js';
+import { memberRoles, roles, teamMembers } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
 import {
   getClientIp,
   isUuid,
   requireAnyPermission,
   requirePermission,
-} from '../middleware/auth';
+} from '../middleware/auth.js';
 
 const permissionEnum = z.enum(ALL_PERMISSIONS);
 

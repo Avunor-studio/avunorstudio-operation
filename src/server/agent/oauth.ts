@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
-import type { Database } from '../db/client';
-import { oauthConnections } from '../db/schema';
-import { decryptSecret, encryptSecret, generatePkcePair, generateShareToken } from '../lib/crypto';
+import type { Database } from '../db/client.js';
+import { oauthConnections } from '../db/schema.js';
+import { decryptSecret, encryptSecret, generatePkcePair, generateShareToken } from '../lib/crypto.js';
 
 export const GOOGLE_GEMINI_PROVIDER = 'google_gemini';
 export const GOOGLE_GEMINI_SCOPES = [

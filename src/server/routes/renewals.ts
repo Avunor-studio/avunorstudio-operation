@@ -1,18 +1,18 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { hasPermission } from '../../shared/permissions';
+import { hasPermission } from '../../shared/permissions.js';
 import type {
   CurrencyCode,
   RenewalCategory,
   RenewalDTO,
   RenewalStatus,
-} from '../../shared/types';
-import type { Database } from '../db/client';
-import { clients, projects, renewalsAssets } from '../db/schema';
-import { writeAuditLog } from '../lib/audit';
-import type { AppEnv } from '../lib/context';
-import { getClientIp, isUuid, requirePermission } from '../middleware/auth';
+} from '../../shared/types.js';
+import type { Database } from '../db/client.js';
+import { clients, projects, renewalsAssets } from '../db/schema.js';
+import { writeAuditLog } from '../lib/audit.js';
+import type { AppEnv } from '../lib/context.js';
+import { getClientIp, isUuid, requirePermission } from '../middleware/auth.js';
 
 const renewalCategorySchema = z.enum([
   'domain',
