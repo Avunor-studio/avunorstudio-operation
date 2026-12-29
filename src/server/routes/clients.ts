@@ -223,8 +223,8 @@ clientsRoutes.post('/', requirePermission('clients.create'), async (c) => {
       phone: emptyToNull(body.phone) ?? null,
       whatsapp: emptyToNull(body.whatsapp) ?? null,
       billingAddress: emptyToNull(body.billingAddress) ?? null,
-      gstin: emptyToNull(body.gstin) ?? null,
-      pan: emptyToNull(body.pan) ?? null,
+      gstin: emptyToNull(body.gstin)?.toUpperCase() ?? null,
+      pan: emptyToNull(body.pan)?.toUpperCase() ?? null,
       stateCode: emptyToNull(body.stateCode) ?? null,
       currency: body.currency,
       notes: emptyToNull(body.notes) ?? null,
@@ -303,8 +303,8 @@ clientsRoutes.patch('/:id', requirePermission('clients.edit'), async (c) => {
       ...(body.billingAddress !== undefined
         ? { billingAddress: emptyToNull(body.billingAddress) ?? null }
         : {}),
-      ...(body.gstin !== undefined ? { gstin: emptyToNull(body.gstin) ?? null } : {}),
-      ...(body.pan !== undefined ? { pan: emptyToNull(body.pan) ?? null } : {}),
+      ...(body.gstin !== undefined ? { gstin: emptyToNull(body.gstin)?.toUpperCase() ?? null } : {}),
+      ...(body.pan !== undefined ? { pan: emptyToNull(body.pan)?.toUpperCase() ?? null } : {}),
       ...(body.stateCode !== undefined ? { stateCode: emptyToNull(body.stateCode) ?? null } : {}),
       ...(body.currency !== undefined ? { currency: body.currency } : {}),
       ...(body.notes !== undefined ? { notes: emptyToNull(body.notes) ?? null } : {}),

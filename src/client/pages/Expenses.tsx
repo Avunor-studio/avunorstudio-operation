@@ -168,8 +168,9 @@ export function ExpensesPage() {
 
   const handleReceiptDownload = async (expense: ExpenseDTO) => {
     setError(null);
+    const filename = expense.receiptR2Key?.split('/').pop() || `receipt-${expense.id}`;
     try {
-      await downloadBlob(`/api/v1/expenses/${expense.id}/receipt`, `receipt-${expense.id}`);
+      await downloadBlob(`/api/v1/expenses/${expense.id}/receipt`, filename);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Receipt download failed.');
     }

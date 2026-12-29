@@ -1,4 +1,29 @@
-import { del as blobDel, get as blobGet, put as blobPut } from '@vercel/blob';
+import {
+  BlobNotFoundError,
+  del as blobDel,
+  get as blobGet,
+  put as blobPut,
+} from '@vercel/blob';
+
+function isBlobNotFoundError(err: unknown): boolean {
+  if (err instanceof BlobNotFoundError) {
+    return true;
+  }
+  if (err && typeof err === 'object') {
+    const rec = err as { name?: unknown; status?: unknown; statusCode?: unknown; message?: unknown };
+    if (rec.name === 'BlobNotFoundError') return true;
+    if (rec.status === 404 || rec.statusCode === 404) return true;
+    if (
+      typeof rec.message === 'string' &&
+      (rec.message.includes('BlobNotFoundError') ||
+        rec.message.toLowerCase().includes('blob does not exist') ||
+        rec.message.includes('404'))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface StorageObject {
   body: ReadableStream<Uint8Array>;
@@ -37,10 +62,18 @@ export function createVercelBlobBucket(token?: string): StorageBucket {
   if (trimmedToken) {
     return {
       async get(key: string): Promise<StorageObject | null> {
-        const res = await blobGet(key, {
-          access: 'private',
-          token: trimmedToken,
-        });
+        let res;
+        try {
+          res = await blobGet(key, {
+            access: 'private',
+            token: trimmedToken,
+          });
+        } catch (err) {
+          if (isBlobNotFoundError(err)) {
+            return null;
+          }
+          throw err;
+        }
         if (!res || res.statusCode !== 200 || !res.stream) {
           return null;
         }
@@ -71,7 +104,14 @@ export function createVercelBlobBucket(token?: string): StorageBucket {
       },
 
       async delete(key: string): Promise<void> {
-        await blobDel(key, { token: trimmedToken });
+        try {
+          await blobDel(key, { token: trimmedToken });
+        } catch (err) {
+          if (isBlobNotFoundError(err)) {
+            return;
+          }
+          throw err;
+        }
       },
     };
   }

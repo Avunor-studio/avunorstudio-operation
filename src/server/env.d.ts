@@ -11,6 +11,7 @@ declare global {
     GOOGLE_OAUTH_CLIENT_ID?: string;
     GOOGLE_OAUTH_CLIENT_SECRET?: string;
     GOOGLE_OAUTH_REDIRECT_URI?: string;
+    GOOGLE_CLOUD_PROJECT_ID?: string;
     OAUTH_ENCRYPTION_KEY?: string;
     RESEND_API_KEY?: string;
     EMAIL_FROM?: string;

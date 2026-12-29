@@ -284,6 +284,23 @@ export function ProjectsPage() {
     }
   };
 
+  const handleDeleteProject = async (project: ProjectDTO) => {
+    if (
+      !window.confirm(
+        `Delete project "${project.name}" and its milestones? Linked invoices and expenses will be preserved.`,
+      )
+    )
+      return;
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/projects/${project.id}`, { method: 'DELETE' });
+      if (selectedId === project.id) setSelectedId(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete project.');
+    }
+  };
+
   const handleSaveMembers = async () => {
     if (!selectedProject) return;
     setSaving(true);
@@ -710,6 +727,25 @@ export function ProjectsPage() {
                 )}
               </div>
             </div>
+            {canEdit ? (
+              <div className="flex items-center justify-between gap-2 border-t border-[#E5E5E0] bg-[#FAFAF8] px-5 py-3">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => void handleDeleteProject(selectedProject)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Project
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => openEdit(selectedProject)}
+                >
+                  Edit Project
+                </Button>
+              </div>
+            ) : null}
           </aside>
         </div>
       ) : null}

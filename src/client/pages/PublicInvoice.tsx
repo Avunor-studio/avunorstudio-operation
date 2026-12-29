@@ -218,7 +218,14 @@ export function PublicInvoicePage() {
                     </span>
                   </div>
                 ) : null}
-                {invoice.isInterstate ? (
+                {invoice.taxTotalPaise === 0 ? (
+                  <div className="flex justify-between">
+                    <span className="text-[#52525B]">Tax (Non-GST)</span>
+                    <span className="tabular-nums text-[#111827]">
+                      {formatPaise(0, invoice.currency)}
+                    </span>
+                  </div>
+                ) : invoice.isInterstate ? (
                   <div className="flex justify-between">
                     <span className="text-[#52525B]">IGST</span>
                     <span className="tabular-nums text-[#111827]">

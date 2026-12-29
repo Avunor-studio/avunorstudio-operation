@@ -124,19 +124,21 @@ export function ClientsPage() {
     if (!form.name.trim()) return;
     setSaving(true);
     setError(null);
-    const payload = {
+    const payload: Record<string, unknown> = {
       name: form.name.trim(),
       companyName: form.companyName.trim() || null,
-      email: form.email.trim() || null,
-      phone: form.phone.trim() || null,
-      whatsapp: form.whatsapp.trim() || null,
-      billingAddress: form.billingAddress.trim() || null,
       gstin: form.gstin.trim().toUpperCase() || null,
       pan: form.pan.trim().toUpperCase() || null,
       stateCode: form.stateCode || null,
       currency: form.currency,
       notes: form.notes.trim() || null,
     };
+    if (!editing || canContacts) {
+      payload.email = form.email.trim() || null;
+      payload.phone = form.phone.trim() || null;
+      payload.whatsapp = form.whatsapp.trim() || null;
+      payload.billingAddress = form.billingAddress.trim() || null;
+    }
     try {
       if (editing) {
         await apiFetch(`/api/v1/clients/${editing.id}`, {
@@ -159,7 +161,12 @@ export function ClientsPage() {
   };
 
   const handleDelete = async (client: ClientDTO) => {
-    if (!window.confirm(`Delete client "${client.name}"?`)) return;
+    if (
+      !window.confirm(
+        `Delete client "${client.name}"? If linked invoices or contracts exist, the client will be archived instead.`,
+      )
+    )
+      return;
     setError(null);
     try {
       await apiFetch(`/api/v1/clients/${client.id}`, { method: 'DELETE' });

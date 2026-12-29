@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
+  Ban,
   Check,
   Copy,
   Download,
@@ -8,6 +9,7 @@ import {
   IndianRupee,
   Loader2,
   Plus,
+  Send,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -271,6 +273,40 @@ export function QuotesInvoicesPage() {
     }
   };
 
+  const handleMarkSent = async (doc: DocumentDTO) => {
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/documents/${doc.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'sent' }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to mark document as sent.');
+    }
+  };
+
+  const handleDeleteOrVoid = async (doc: DocumentDTO) => {
+    const isDraft = doc.status === 'draft';
+    const message = isDraft
+      ? `Delete draft ${doc.docNumber}? This cannot be undone.`
+      : `Void invoice ${doc.docNumber}? It will remain in history marked as void.`;
+    if (!window.confirm(message)) return;
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/documents/${doc.id}`, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : isDraft
+            ? 'Unable to delete draft.'
+            : 'Unable to void invoice.',
+      );
+    }
+  };
+
   const handleConvert = async (doc: DocumentDTO) => {
     setError(null);
     try {
@@ -465,6 +501,19 @@ export function QuotesInvoicesPage() {
                     </td>
                     <td className="px-5 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
+                        {doc.status === 'draft' &&
+                        ((doc.type === 'invoice' && canInvoicesManage) ||
+                          (doc.type === 'quote' && canQuotesManage)) ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleMarkSent(doc)}
+                            title={`Mark ${doc.type} as sent`}
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            Mark Sent
+                          </Button>
+                        ) : null}
                         {doc.type === 'quote' && canInvoicesManage ? (
                           <Button
                             variant="secondary"
@@ -525,6 +574,36 @@ export function QuotesInvoicesPage() {
                           )}
                           {downloadingId === doc.id ? 'Downloading…' : 'Download PDF'}
                         </Button>
+                        {doc.status === 'draft' &&
+                        ((doc.type === 'invoice' && canInvoicesManage) ||
+                          (doc.type === 'quote' && canQuotesManage)) ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleDeleteOrVoid(doc)}
+                            title={`Delete draft ${doc.type}`}
+                            aria-label={`Delete draft ${doc.docNumber}`}
+                            className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : null}
+                        {doc.type === 'invoice' &&
+                        canInvoicesManage &&
+                        doc.status !== 'draft' &&
+                        doc.status !== 'void' &&
+                        doc.status !== 'paid' ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleDeleteOrVoid(doc)}
+                            title="Void invoice"
+                            aria-label={`Void invoice ${doc.docNumber}`}
+                            className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -798,7 +877,14 @@ export function QuotesInvoicesPage() {
                   </span>
                 </div>
               ) : null}
-              {docForm.isInterstate ? (
+              {liveTotals.taxTotalPaise === 0 ? (
+                <div className="flex justify-between py-1">
+                  <span className="text-[#52525B]">Tax (Non-GST)</span>
+                  <span className="tabular-nums text-[#111827]">
+                    {formatPaise(0, docForm.currency)}
+                  </span>
+                </div>
+              ) : docForm.isInterstate ? (
                 <div className="flex justify-between py-1">
                   <span className="text-[#52525B]">IGST</span>
                   <span className="tabular-nums text-[#111827]">

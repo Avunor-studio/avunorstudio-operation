@@ -30,11 +30,11 @@ interface GoogleUserInfoResponse {
   email?: string;
 }
 
-function getRedirectUri(env: Env): string {
+export function getGoogleOAuthRedirectUri(env: Env): string {
   if (env.GOOGLE_OAUTH_REDIRECT_URI?.trim()) {
     return env.GOOGLE_OAUTH_REDIRECT_URI.trim();
   }
-  const base = (env.APP_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  const base = (env.APP_URL || 'http://localhost:5173').trim().replace(/\/+$/, '');
   return `${base}/api/oauth/google/callback`;
 }
 
@@ -91,7 +91,7 @@ export async function buildGoogleOAuthUrl(
 
   const state = generateShareToken(24);
   const { verifier, challenge } = await generatePkcePair();
-  const redirectUri = getRedirectUri(env);
+  const redirectUri = getGoogleOAuthRedirectUri(env);
 
   const params = new URLSearchParams({
     client_id: clientId,
@@ -133,16 +133,21 @@ export async function exchangeGoogleOAuthCode(
       code: params.code,
       client_id: clientId,
       client_secret: clientSecret,
-      redirect_uri: getRedirectUri(env),
+      redirect_uri: getGoogleOAuthRedirectUri(env),
       grant_type: 'authorization_code',
       code_verifier: params.verifier,
     }).toString(),
   });
 
-  const tokenData = (await tokenRes.json()) as GoogleTokenResponse;
+  let tokenData: GoogleTokenResponse = {};
+  try {
+    tokenData = (await tokenRes.json()) as GoogleTokenResponse;
+  } catch {
+    tokenData = {};
+  }
   if (!tokenRes.ok || !tokenData.access_token) {
     throw new Error(
-      `Google token exchange failed: ${tokenData.error_description || tokenData.error || tokenRes.status}`,
+      `Google token exchange failed: ${tokenData.error_description || tokenData.error || `HTTP ${tokenRes.status}`}`,
     );
   }
 
@@ -250,14 +255,22 @@ export async function getValidGoogleAccessToken(db: Database, env: Env): Promise
     }).toString(),
   });
 
-  const tokenData = (await res.json()) as GoogleTokenResponse;
+  let tokenData: GoogleTokenResponse = {};
+  try {
+    tokenData = (await res.json()) as GoogleTokenResponse;
+  } catch {
+    tokenData = {};
+  }
   if (!res.ok || !tokenData.access_token) {
     throw new Error(
-      `Google token refresh failed: ${tokenData.error_description || tokenData.error || res.status}`,
+      `Google token refresh failed: ${tokenData.error_description || tokenData.error || `HTTP ${res.status}`}`,
     );
   }
 
   const encryptedAccessToken = await encryptSecret(tokenData.access_token, masterKey);
+  const encryptedRefreshToken = tokenData.refresh_token
+    ? await encryptSecret(tokenData.refresh_token, masterKey)
+    : connection.encryptedRefreshToken;
   const expiresInSec = typeof tokenData.expires_in === 'number' ? tokenData.expires_in : 3600;
   const tokenExpiresAt = new Date(Date.now() + expiresInSec * 1000);
 
@@ -265,6 +278,7 @@ export async function getValidGoogleAccessToken(db: Database, env: Env): Promise
     .update(oauthConnections)
     .set({
       encryptedAccessToken,
+      encryptedRefreshToken,
       tokenExpiresAt,
       updatedAt: new Date(),
     })

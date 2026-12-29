@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Download, ExternalLink, Loader2, Plus, Send } from 'lucide-react';
+import { Ban, Check, Copy, Download, ExternalLink, Loader2, Plus, Send } from 'lucide-react';
 import type {
   ClientDTO,
   ContractDTO,
@@ -155,6 +155,19 @@ export function ContractsPage() {
     }
   };
 
+  const handleVoid = async (contract: ContractDTO) => {
+    if (!window.confirm(`Void contract ${contract.contractNumber}? Clients will no longer be able to sign it.`)) {
+      return;
+    }
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/contracts/${contract.id}/void`, { method: 'POST' });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to void contract.');
+    }
+  };
+
   const handleCopySignLink = async (contract: ContractDTO) => {
     const url = `${window.location.origin}/contract/${contract.shareToken}`;
     try {
@@ -305,6 +318,18 @@ export function ContractsPage() {
                           )}
                           {downloadingId === contract.id ? 'Downloading…' : 'Download PDF'}
                         </Button>
+                        {canManage && contract.status !== 'void' && contract.status !== 'signed' ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleVoid(contract)}
+                            title="Void contract"
+                            aria-label={`Void contract ${contract.contractNumber}`}
+                            className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : null}
                       </div>
                     </td>
                   </tr>

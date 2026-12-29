@@ -264,6 +264,10 @@ export function RolesPage() {
     return <AccessDenied permission="roles.manage or members.manage" />;
   }
 
+  const isOwnerSystemRole = Boolean(
+    selectedRole && selectedRole.isSystem && selectedRole.name.toLowerCase() === 'owner',
+  );
+
   const getPermState = (key: PermissionKey): PermState => {
     if (!draft) return 'inherit';
     if (draft.denyPermissions.includes(key)) return 'deny';
@@ -597,7 +601,7 @@ export function RolesPage() {
                     <Input
                       label="Role Name"
                       value={draft.name}
-                      disabled={!canEditRoles}
+                      disabled={!canEditRoles || isOwnerSystemRole}
                       onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                     />
                     <Input
@@ -642,7 +646,7 @@ export function RolesPage() {
                       max={999}
                       hint="Higher positions outrank lower roles when managing permissions."
                       value={String(draft.position)}
-                      disabled={!canEditRoles}
+                      disabled={!canEditRoles || isOwnerSystemRole}
                       onChange={(e) =>
                         setDraft({ ...draft, position: Number(e.target.value) || 0 })
                       }
@@ -701,7 +705,7 @@ export function RolesPage() {
                               <TriStateControl
                                 label={perm.label}
                                 value={getPermState(perm.key)}
-                                disabled={!canEditRoles}
+                                disabled={!canEditRoles || isOwnerSystemRole}
                                 onChange={(state) => setPermState(perm.key, state)}
                               />
                             </div>

@@ -8,7 +8,11 @@ import {
   sha256Hex,
   timingSafeEqual,
 } from '../src/server/lib/crypto';
-import { GOOGLE_GEMINI_SCOPES, buildGoogleOAuthUrl } from '../src/server/agent/oauth';
+import {
+  GOOGLE_GEMINI_SCOPES,
+  buildGoogleOAuthUrl,
+  getGoogleOAuthRedirectUri,
+} from '../src/server/agent/oauth';
 
 describe('crypto utilities', () => {
   it('generates unique high-entropy share tokens', () => {
@@ -103,5 +107,18 @@ describe('buildGoogleOAuthUrl', () => {
     const scope = parsed.searchParams.get('scope') ?? '';
     expect(scope).toContain('https://www.googleapis.com/auth/generative-language');
     expect(scope).toBe(GOOGLE_GEMINI_SCOPES.join(' '));
+  });
+
+  it('normalizes trailing slashes from APP_URL and honors explicit GOOGLE_OAUTH_REDIRECT_URI', () => {
+    expect(
+      getGoogleOAuthRedirectUri({ APP_URL: 'https://avunor-ops.vercel.app///' } as Env),
+    ).toBe('https://avunor-ops.vercel.app/api/oauth/google/callback');
+
+    expect(
+      getGoogleOAuthRedirectUri({
+        APP_URL: 'https://avunor-ops.vercel.app',
+        GOOGLE_OAUTH_REDIRECT_URI: '  https://custom.avunor.studio/api/oauth/google/callback  ',
+      } as Env),
+    ).toBe('https://custom.avunor.studio/api/oauth/google/callback');
   });
 });

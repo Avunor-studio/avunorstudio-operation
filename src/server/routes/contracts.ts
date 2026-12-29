@@ -495,7 +495,7 @@ contractsRoutes.get('/:id/pdf', requirePermission('contracts.view'), async (c) =
     logo,
   );
 
-  const key = `contracts/${contractRow.id}/${contractRow.contractNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+  const key = `contracts/${contractRow.id}/${contractRow.contractNumber.replace(/[^A-Za-z0-9._-]/g, '-')}-${Date.now()}.pdf`;
   await c.env.STUDIO_FILES.put(key, pdfBytes, {
     httpMetadata: {
       contentType: 'application/pdf',
@@ -507,7 +507,7 @@ contractsRoutes.get('/:id/pdf', requirePermission('contracts.view'), async (c) =
     .set({ pdfR2Key: key, updatedAt: new Date() })
     .where(eq(contracts.id, contractRow.id));
 
-  return new Response(pdfBytes as unknown as BodyInit, {
+  return new Response(new Uint8Array(pdfBytes), {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',

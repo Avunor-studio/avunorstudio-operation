@@ -25,7 +25,7 @@ import {
 import { writeAuditLog } from '../lib/audit.js';
 import type { AppEnv } from '../lib/context.js';
 import { generateShareToken } from '../lib/crypto.js';
-import { requireAnyPermission, requirePermission } from '../middleware/auth.js';
+import { isUuid, requireAnyPermission, requirePermission } from '../middleware/auth.js';
 import { calculateDocumentTotals, getNextDocumentNumber } from '../services/gst.js';
 import { loadStudioLogo, renderDocumentPdf } from '../services/pdf.js';
 
@@ -280,6 +280,7 @@ documentsRoute.get('/:id', requireAnyPermission(['quotes.view', 'invoices.view']
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'Invalid document ID' }, 400);
 
   const rows = await db
     .select({
@@ -457,6 +458,7 @@ documentsRoute.patch('/:id', requireAnyPermission(['quotes.manage', 'invoices.ma
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'Invalid document ID' }, 400);
 
   const existingRows = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
   const existing = existingRows[0];
@@ -588,6 +590,7 @@ documentsRoute.delete('/:id', requireAnyPermission(['quotes.manage', 'invoices.m
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'Invalid document ID' }, 400);
 
   const existingRows = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
   const existing = existingRows[0];
@@ -640,6 +643,7 @@ documentsRoute.post(
     const db = c.get('db');
     const auth = c.get('auth');
     const id = c.req.param('id');
+    if (!isUuid(id)) return c.json({ error: 'Invalid document ID' }, 400);
 
     const quoteRows = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
     const quote = quoteRows[0];
@@ -745,6 +749,7 @@ documentsRoute.post('/:id/payments', requirePermission('payments.record'), async
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'Invalid document ID' }, 400);
 
   const docRows = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
   const doc = docRows[0];
@@ -827,6 +832,7 @@ documentsRoute.get('/:id/pdf', requireAnyPermission(['quotes.view', 'invoices.vi
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'Invalid document ID' }, 400);
 
   const rows = await db
     .select({ doc: documents, client: clients })

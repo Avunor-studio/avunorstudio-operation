@@ -10,7 +10,7 @@ import type {
 import { resolveAgentApproval, runAgentTurn } from '../agent/orchestrator.js';
 import { agentMessages, agentThreads, agentToolApprovals } from '../db/schema.js';
 import type { AppEnv } from '../lib/context.js';
-import { requirePermission } from '../middleware/auth.js';
+import { isUuid, requirePermission } from '../middleware/auth.js';
 
 const createThreadSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -119,6 +119,9 @@ agentRoute.get('/threads/:id', async (c) => {
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) {
+    return c.json({ error: 'Invalid thread ID' }, 400);
+  }
 
   const threadRows = await db
     .select()
@@ -154,6 +157,9 @@ agentRoute.post('/threads/:id/messages', async (c) => {
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) {
+    return c.json({ error: 'Invalid thread ID' }, 400);
+  }
 
   const threadRows = await db
     .select()
@@ -246,6 +252,9 @@ agentRoute.post('/approvals/:id/resolve', requirePermission('agent.approve_write
   const db = c.get('db');
   const auth = c.get('auth');
   const id = c.req.param('id');
+  if (!isUuid(id)) {
+    return c.json({ error: 'Invalid approval ID' }, 400);
+  }
 
   let body: unknown;
   try {

@@ -102,6 +102,7 @@ export function AgentDrawer({
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const skipNextDetailLoadRef = useRef<string | null>(null);
 
   const loadThreads = useCallback(async () => {
     setLoadingThreads(true);
@@ -147,6 +148,10 @@ export function AgentDrawer({
 
   useEffect(() => {
     if (open && activeThreadId) {
+      if (skipNextDetailLoadRef.current === activeThreadId) {
+        skipNextDetailLoadRef.current = null;
+        return;
+      }
       void loadThreadDetail(activeThreadId);
     } else if (!activeThreadId) {
       setMessages([]);
@@ -191,6 +196,7 @@ export function AgentDrawer({
     if (!threadId) {
       threadId = await handleNewThread();
       if (!threadId) return;
+      skipNextDetailLoadRef.current = threadId;
     }
 
     const optimisticUser: AgentMessageDTO = {
@@ -289,7 +295,7 @@ export function AgentDrawer({
         ]);
       }
       setStreamingText('');
-      await loadThreadDetail(threadId);
+      await Promise.all([loadThreadDetail(threadId), loadThreads()]);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         setError(err instanceof Error ? err.message : 'Streaming failed.');

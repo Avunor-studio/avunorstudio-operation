@@ -336,14 +336,16 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     async execute(rawArgs, { db }) {
       const args = listInvoicesSchema.parse(rawArgs);
       const conditions = [eq(documents.type, 'invoice')];
-      if (args.status) {
-        conditions.push(eq(documents.status, args.status));
-      }
       if (args.clientId) {
         conditions.push(eq(documents.clientId, args.clientId));
       }
       if (args.overdueOnly) {
-        conditions.push(eq(documents.status, 'overdue'));
+        const today = todayIsoDate();
+        conditions.push(
+          sql`(${documents.status} = 'overdue' OR (${documents.dueDate} IS NOT NULL AND ${documents.dueDate} < ${today} AND ${documents.status} IN ('sent', 'viewed', 'partially_paid') AND ${documents.totalPaise} > ${documents.amountPaidPaise}))`,
+        );
+      } else if (args.status) {
+        conditions.push(eq(documents.status, args.status));
       }
 
       const rows = await db

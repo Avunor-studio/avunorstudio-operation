@@ -132,6 +132,21 @@ interface StoredOAuthState {
   memberId: string;
 }
 
+function buildSettingsRedirectUrl(env: Env, query: string): string {
+  const base = env.APP_URL?.trim().replace(/\/+$/, '');
+  return base ? `${base}/settings${query}` : `/settings${query}`;
+}
+
+function readOAuthStateCookie(c: Context<AppEnv>): string | undefined {
+  const raw = getCookie(c, OAUTH_STATE_COOKIE);
+  if (!raw) return undefined;
+  try {
+    return raw.includes('%') ? decodeURIComponent(raw) : raw;
+  } catch {
+    return raw;
+  }
+}
+
 async function handleGoogleOAuthCallback(c: Context<AppEnv>) {
   const db = c.get('db');
   const code = c.req.query('code');
@@ -139,21 +154,23 @@ async function handleGoogleOAuthCallback(c: Context<AppEnv>) {
   const oauthError = c.req.query('error');
   const format = c.req.query('format');
 
-  const rawCookie = getCookie(c, OAUTH_STATE_COOKIE);
+  const rawCookie = readOAuthStateCookie(c);
   deleteCookie(c, OAUTH_STATE_COOKIE, { path: '/' });
 
   if (oauthError) {
     if (format === 'json') {
       return c.json({ error: `Google OAuth denied: ${oauthError}` }, 400);
     }
-    return c.redirect(`/settings?google=error&reason=${encodeURIComponent(oauthError)}`);
+    return c.redirect(
+      buildSettingsRedirectUrl(c.env, `?google=error&reason=${encodeURIComponent(oauthError)}`),
+    );
   }
 
   if (!code || !state || !rawCookie) {
     if (format === 'json') {
       return c.json({ error: 'Missing OAuth code, state, or state cookie' }, 400);
     }
-    return c.redirect('/settings?google=error&reason=missing_state');
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?google=error&reason=missing_state'));
   }
 
   let stored: StoredOAuthState;
@@ -176,14 +193,14 @@ async function handleGoogleOAuthCallback(c: Context<AppEnv>) {
     if (format === 'json') {
       return c.json({ error: 'Invalid or expired OAuth state cookie' }, 400);
     }
-    return c.redirect('/settings?google=error&reason=invalid_state');
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?google=error&reason=invalid_state'));
   }
 
   if (!timingSafeEqual(stored.state, state)) {
     if (format === 'json') {
       return c.json({ error: 'OAuth state mismatch' }, 400);
     }
-    return c.redirect('/settings?google=error&reason=state_mismatch');
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?google=error&reason=state_mismatch'));
   }
 
   try {
@@ -205,13 +222,15 @@ async function handleGoogleOAuthCallback(c: Context<AppEnv>) {
     if (format === 'json') {
       return c.json({ connected: true, accountEmail: result.accountEmail });
     }
-    return c.redirect('/settings?google=connected');
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?google=connected'));
   } catch (err) {
     const message = err instanceof Error ? err.message : 'OAuth exchange failed';
     if (format === 'json') {
       return c.json({ error: message }, 500);
     }
-    return c.redirect(`/settings?google=error&reason=${encodeURIComponent(message)}`);
+    return c.redirect(
+      buildSettingsRedirectUrl(c.env, `?google=error&reason=${encodeURIComponent(message)}`),
+    );
   }
 }
 
@@ -488,7 +507,10 @@ settingsRoutes.get('/google-oauth/start', requirePermission('settings.manage'), 
     getCookieEncryptionKey(c.env),
   );
 
-  const isHttps = c.req.url.startsWith('https://');
+  const isHttps =
+    (c.env.APP_URL || '').trim().startsWith('https://') ||
+    c.req.header('x-forwarded-proto') === 'https' ||
+    c.req.url.startsWith('https://');
   setCookie(c, OAUTH_STATE_COOKIE, encrypted, {
     httpOnly: true,
     sameSite: 'Lax',

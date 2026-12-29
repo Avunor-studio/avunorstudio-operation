@@ -23,6 +23,7 @@ interface GoogleOAuthStatus {
   connected: boolean;
   email?: string | null;
   accountEmail?: string | null;
+  updatedAt?: string | null;
   expiresAt?: string | null;
   configured?: boolean;
 }
@@ -627,6 +628,9 @@ export function SettingsPage() {
                 <strong className="font-medium text-[#111827]">
                   {connectedEmail ?? 'Google Workspace Account'}
                 </strong>
+                {oauthStatus.updatedAt
+                  ? ` (updated ${new Date(oauthStatus.updatedAt).toLocaleDateString('en-IN')})`
+                  : ''}
                 . AI Ops Agent streaming and tool calls are active.
               </p>
             ) : (
@@ -636,8 +640,20 @@ export function SettingsPage() {
             )}
           </div>
 
+          {oauthStatus.configured === false ? (
+            <div className="rounded-[8px] border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E]">
+              Server OAuth credentials are not yet configured. Set{' '}
+              <code className="font-mono">GOOGLE_OAUTH_CLIENT_ID</code>,{' '}
+              <code className="font-mono">GOOGLE_OAUTH_CLIENT_SECRET</code>, and{' '}
+              <code className="font-mono">OAUTH_ENCRYPTION_KEY</code> in your deployment environment before connecting.
+            </div>
+          ) : null}
+
           <div className="flex items-center gap-2">
-            <Button onClick={() => void handleConnectGoogle()}>
+            <Button
+              disabled={oauthStatus.configured === false}
+              onClick={() => void handleConnectGoogle()}
+            >
               {oauthStatus.connected ? 'Reconnect Google Account' : 'Connect Google Account'}
             </Button>
             {oauthStatus.connected ? (

@@ -324,7 +324,12 @@ export async function renderDocumentPdf(
   const metaRows: Array<[string, string]> = [['Issue Date', formatDateLabel(doc.issueDate)]];
   if (doc.type === 'invoice' && doc.dueDate) metaRows.push(['Due Date', formatDateLabel(doc.dueDate)]);
   if (doc.type === 'quote' && doc.validUntil) metaRows.push(['Valid Until', formatDateLabel(doc.validUntil)]);
-  metaRows.push(['Supply Type', doc.isInterstate ? 'Inter-State (IGST)' : 'Intra-State (CGST/SGST)']);
+  const hasTax = doc.taxTotalPaise > 0 || items.some((item) => item.taxRateBps > 0);
+  if (hasTax) {
+    metaRows.push(['Supply Type', doc.isInterstate ? 'Inter-State (IGST)' : 'Intra-State (CGST/SGST)']);
+  } else if (studio.gstin) {
+    metaRows.push(['Supply Type', 'Non-GST / Exempt']);
+  }
 
   for (const [k, v] of metaRows) {
     drawRightText(page, `${k}: ${v}`, A4_WIDTH - MARGIN_X, rightY, fontRegular, 8.5, COLOR_MUTED);
@@ -480,7 +485,9 @@ export async function renderDocumentPdf(
   if (doc.discountPaise > 0) {
     summaryRows.push({ label: 'Discount', value: `- ${money(doc.discountPaise)}` });
   }
-  if (doc.isInterstate) {
+  if (doc.taxTotalPaise === 0) {
+    summaryRows.push({ label: 'Tax (Non-GST)', value: money(0) });
+  } else if (doc.isInterstate) {
     summaryRows.push({ label: 'IGST', value: money(doc.igstPaise) });
   } else {
     summaryRows.push({ label: 'CGST', value: money(doc.cgstPaise) });

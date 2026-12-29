@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { hasPermission } from '../../shared/permissions.js';
 import type { AgentApprovalDTO, AgentApprovalStatus } from '../../shared/types.js';
 import type { Database } from '../db/client.js';
@@ -57,6 +57,29 @@ function chunkText(text: string, size = 120): string[] {
   return chunks;
 }
 
+export function buildAlternatingGeminiContents(
+  historyRows: Array<{ role: string; content: string }>,
+): GeminiContent[] {
+  const contents: GeminiContent[] = [];
+  for (const msg of historyRows) {
+    const role: GeminiContent['role'] | null =
+      msg.role === 'user' ? 'user' : msg.role === 'assistant' ? 'model' : null;
+    if (!role) continue;
+    const text = msg.content.trim();
+    if (!text) continue;
+    if (contents.length === 0 && role === 'model') {
+      continue;
+    }
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts.push({ text });
+    } else {
+      contents.push({ role, parts: [{ text }] });
+    }
+  }
+  return contents;
+}
+
 export async function runAgentTurn(params: {
   db: Database;
   env: Env;
@@ -92,10 +115,11 @@ export async function runAgentTurn(params: {
     .limit(1);
 
   if (threadRows[0]) {
-    const nextTitle =
-      threadRows[0].title === 'New conversation'
-        ? trimmed.slice(0, 64) + (trimmed.length > 64 ? '...' : '')
-        : threadRows[0].title;
+    const isDefaultTitle =
+      threadRows[0].title === 'New conversation' || threadRows[0].title === 'New ops chat';
+    const nextTitle = isDefaultTitle
+      ? trimmed.slice(0, 64) + (trimmed.length > 64 ? '...' : '')
+      : threadRows[0].title;
     await db
       .update(agentThreads)
       .set({ title: nextTitle, updatedAt: new Date() })
@@ -136,22 +160,17 @@ export async function runAgentTurn(params: {
     return;
   }
 
-  // Load recent conversation history
-  const historyRows = await db
+  // Load most recent conversation history in chronological order
+  const recentRows = await db
     .select()
     .from(agentMessages)
     .where(eq(agentMessages.threadId, threadId))
-    .orderBy(asc(agentMessages.createdAt))
+    .orderBy(desc(agentMessages.createdAt))
     .limit(30);
+  const historyRows = [...recentRows].reverse();
 
-  const contents: GeminiContent[] = [];
-  for (const msg of historyRows) {
-    if (msg.role === 'user') {
-      contents.push({ role: 'user', parts: [{ text: msg.content }] });
-    } else if (msg.role === 'assistant') {
-      contents.push({ role: 'model', parts: [{ text: msg.content }] });
-    }
-  }
+  // Gemini v1beta strictly requires alternating user/model turns starting with user
+  const contents = buildAlternatingGeminiContents(historyRows);
 
   const systemPrompt = buildSystemPrompt(
     auth,
@@ -169,6 +188,7 @@ export async function runAgentTurn(params: {
         systemPrompt,
         contents,
         functionDeclarations,
+        userProject: env.GOOGLE_CLOUD_PROJECT_ID,
       });
     } catch (err) {
       const errorText = `I encountered an error calling Gemini: ${err instanceof Error ? err.message : String(err)}`;

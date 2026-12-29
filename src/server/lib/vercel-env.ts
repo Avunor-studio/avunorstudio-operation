@@ -3,13 +3,16 @@ import { createVercelBlobBucket } from './storage.js';
 export function createVercelEnv(
   source: Record<string, string | undefined> = process.env,
 ): Env {
-  const appUrl =
+  const appUrl = (
     source.APP_URL ||
     (source.VERCEL_PROJECT_PRODUCTION_URL
       ? `https://${source.VERCEL_PROJECT_PRODUCTION_URL}`
       : source.VERCEL_URL
         ? `https://${source.VERCEL_URL}`
-        : 'http://localhost:5173');
+        : 'http://localhost:5173')
+  )
+    .trim()
+    .replace(/\/+$/, '');
 
   return {
     APP_URL: appUrl,
@@ -21,6 +24,7 @@ export function createVercelEnv(
     GOOGLE_OAUTH_CLIENT_ID: source.GOOGLE_OAUTH_CLIENT_ID,
     GOOGLE_OAUTH_CLIENT_SECRET: source.GOOGLE_OAUTH_CLIENT_SECRET,
     GOOGLE_OAUTH_REDIRECT_URI: source.GOOGLE_OAUTH_REDIRECT_URI,
+    GOOGLE_CLOUD_PROJECT_ID: source.GOOGLE_CLOUD_PROJECT_ID,
     OAUTH_ENCRYPTION_KEY: source.OAUTH_ENCRYPTION_KEY,
     RESEND_API_KEY: source.RESEND_API_KEY,
     EMAIL_FROM: source.EMAIL_FROM,
