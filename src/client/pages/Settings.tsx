@@ -341,7 +341,7 @@ export function SettingsPage() {
 
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
-      <div className="mb-5 flex flex-wrap gap-1 rounded-[8px] border border-[#E5E5E0] bg-white p-1 w-fit">
+      <div className="no-scrollbar mb-5 flex w-full flex-nowrap gap-1 overflow-x-auto rounded-[8px] border border-[#E5E5E0] bg-white p-1 sm:w-fit">
         {(
           [
             { id: 'studio', label: 'Studio & GST' },
@@ -355,7 +355,7 @@ export function SettingsPage() {
             type="button"
             onClick={() => setTab(item.id)}
             className={cn(
-              'rounded-[6px] px-3.5 py-1.5 text-xs font-medium transition-colors',
+              'shrink-0 whitespace-nowrap rounded-[6px] px-3.5 py-2 text-xs font-medium transition-colors sm:py-1.5',
               tab === item.id ? 'bg-[#18181B] text-white' : 'text-[#52525B] hover:text-[#111827]',
             )}
           >
@@ -391,8 +391,8 @@ export function SettingsPage() {
               ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex h-16 w-40 items-center justify-center overflow-hidden rounded-[8px] border border-dashed border-[#D4D4CE] bg-[#FAFAF8] p-2">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <div className="flex h-16 w-40 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-dashed border-[#D4D4CE] bg-[#FAFAF8] p-2">
                 {logoPreviewUrl ? (
                   <img
                     src={logoPreviewUrl}
@@ -415,7 +415,7 @@ export function SettingsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[7px] border border-[#D4D4CE] bg-white px-3 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1]">
+                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#D4D4CE] bg-white px-3 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1] sm:h-8">
                   <Upload className="h-3.5 w-3.5" />
                   Choose Image
                   <input
@@ -602,12 +602,12 @@ export function SettingsPage() {
             </div>
           ) : null}
 
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+            <div className="flex min-w-0 items-start gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8]">
                 <Cloud className="h-4 w-4 text-[#111827]" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="studio-heading text-sm font-semibold text-[#111827]">
                   Google Cloud OAuth 2.0
                 </h2>
@@ -616,7 +616,7 @@ export function SettingsPage() {
                 </p>
               </div>
             </div>
-            <Badge tone={oauthStatus.connected ? 'emerald' : 'neutral'}>
+            <Badge tone={oauthStatus.connected ? 'emerald' : 'neutral'} className="w-fit shrink-0">
               {oauthStatus.connected ? 'Connected' : 'Not connected'}
             </Badge>
           </div>
@@ -649,7 +649,7 @@ export function SettingsPage() {
             </div>
           ) : null}
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               disabled={oauthStatus.configured === false}
               onClick={() => void handleConnectGoogle()}
@@ -740,17 +740,23 @@ export function SettingsPage() {
             {testAlertResult ? (
               <div className="mt-3 space-y-2 rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] p-3 text-xs">
                 {testAlertResult.email ? (
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                     <span className="font-medium text-[#111827]">Email</span>
-                    <Badge tone={testAlertResult.email.ok ? 'emerald' : 'crimson'}>
+                    <Badge
+                      tone={testAlertResult.email.ok ? 'emerald' : 'crimson'}
+                      className="max-w-full whitespace-normal break-words"
+                    >
                       {testAlertResult.email.ok ? 'Sent' : 'Failed'}: {testAlertResult.email.detail}
                     </Badge>
                   </div>
                 ) : null}
                 {testAlertResult.whatsapp ? (
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                     <span className="font-medium text-[#111827]">WhatsApp</span>
-                    <Badge tone={testAlertResult.whatsapp.ok ? 'emerald' : 'crimson'}>
+                    <Badge
+                      tone={testAlertResult.whatsapp.ok ? 'emerald' : 'crimson'}
+                      className="max-w-full whitespace-normal break-words"
+                    >
                       {testAlertResult.whatsapp.ok ? 'Sent' : 'Failed'}: {testAlertResult.whatsapp.detail}
                     </Badge>
                   </div>

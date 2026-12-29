@@ -92,6 +92,15 @@ export function ClientsPage() {
     );
   }, [clients, search]);
 
+  useEffect(() => {
+    if (!detailClient) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [detailClient]);
+
   if (!canView) {
     return <AccessDenied permission="clients.view" />;
   }
@@ -194,19 +203,19 @@ export function ClientsPage() {
 
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#A1A1AA]" />
+      <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+        <div className="relative w-full sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#A1A1AA] sm:top-2.5" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search clients, company, GSTIN…"
-            className="h-9 w-full rounded-[7px] border border-[#D4D4CE] bg-white pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#A1A1AA] focus:border-[#18181B] focus:outline-none"
+            className="h-10 w-full rounded-[7px] border border-[#D4D4CE] bg-white pl-9 pr-3 text-base text-[#111827] placeholder:text-[#A1A1AA] focus:border-[#18181B] focus:outline-none sm:h-9 sm:text-sm"
           />
         </div>
         {!canContacts ? (
-          <Badge tone="amber">
+          <Badge tone="amber" className="w-fit">
             <EyeOff className="h-3 w-3" />
             Contacts hidden by role
           </Badge>
@@ -217,7 +226,7 @@ export function ClientsPage() {
         {loading ? (
           <div className="p-8 text-center text-sm text-[#52525B]">Loading clients…</div>
         ) : filtered.length === 0 ? (
-          <div className="p-6">
+          <div className="p-4 sm:p-6">
             <EmptyState
               title="No clients found"
               description={
@@ -236,91 +245,190 @@ export function ClientsPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
-                  <th className="px-5 py-2.5">Client</th>
-                  <th className="px-5 py-2.5">Contact</th>
-                  <th className="px-5 py-2.5">GSTIN / State</th>
-                  <th className="px-5 py-2.5">Currency</th>
-                  <th className="px-5 py-2.5 text-right">Billed</th>
-                  <th className="px-5 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E5E0]">
-                {filtered.map((client) => (
-                  <tr
-                    key={client.id}
-                    className="cursor-pointer hover:bg-[#FAFAF8]"
-                    onClick={() => setDetailClient(client)}
-                  >
-                    <td className="px-5 py-3">
-                      <p className="font-medium text-[#111827]">{client.name}</p>
+          <>
+            {/* Mobile Card List */}
+            <div className="divide-y divide-[#E5E5E0] md:hidden">
+              {filtered.map((client) => (
+                <div key={client.id} className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold text-[#111827]">
+                        {client.name}
+                      </p>
                       {client.companyName ? (
-                        <p className="text-xs text-[#52525B]">{client.companyName}</p>
+                        <p className="break-words text-xs text-[#52525B]">{client.companyName}</p>
                       ) : null}
-                    </td>
-                    <td className="px-5 py-3 text-xs text-[#52525B]">
-                      {canContacts ? (
-                        <>
-                          <p>{client.email ?? '—'}</p>
-                          <p className="tabular-nums">{client.phone ?? client.whatsapp ?? ''}</p>
-                        </>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 italic text-[#A1A1AA]">
-                          <EyeOff className="h-3 w-3" />
-                          Hidden by role
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-xs text-[#3F3F46]">
-                      {client.gstin ?? '—'}
-                      {client.stateCode ? (
-                        <span className="ml-1.5 text-[#71717A]">({client.stateCode})</span>
-                      ) : null}
-                    </td>
-                    <td className="px-5 py-3">
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                      {client.isArchived ? <Badge tone="neutral">Archived</Badge> : null}
                       <Badge>{client.currency}</Badge>
-                    </td>
-                    <td className="px-5 py-3 text-right font-medium text-[#111827] tabular-nums">
-                      {client.totalBilledPaise != null
-                        ? formatPaise(client.totalBilledPaise, client.currency)
-                        : '—'}
-                    </td>
-                    <td
-                      className="px-5 py-3 text-right"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="inline-flex items-center gap-1">
-                        {canEdit ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEdit(client)}
-                            aria-label={`Edit ${client.name}`}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
+                    </div>
+                  </div>
+
+                  <dl className="grid grid-cols-1 gap-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="shrink-0 text-[#71717A]">Contact</dt>
+                      <dd className="min-w-0 break-all text-right text-[#3F3F46]">
+                        {canContacts ? (
+                          <span>
+                            {client.email ?? '—'}
+                            {client.phone || client.whatsapp ? (
+                              <span className="block tabular-nums text-[#52525B]">
+                                {client.phone ?? client.whatsapp}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 italic text-[#A1A1AA]">
+                            <EyeOff className="h-3 w-3" />
+                            Hidden by role
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="shrink-0 text-[#71717A]">GSTIN</dt>
+                      <dd className="min-w-0 break-all font-mono text-right text-[#3F3F46]">
+                        {client.gstin ?? '—'}
+                        {client.stateCode ? (
+                          <span className="ml-1 text-[#71717A]">({client.stateCode})</span>
                         ) : null}
-                        {canDelete ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleDelete(client)}
-                            aria-label={`Delete ${client.name}`}
-                            className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        ) : null}
+                      </dd>
+                    </div>
+                    {client.totalBilledPaise != null ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="shrink-0 text-[#71717A]">Billed</dt>
+                        <dd className="font-semibold tabular-nums text-[#111827]">
+                          {formatPaise(client.totalBilledPaise, client.currency)}
+                        </dd>
                       </div>
-                    </td>
+                    ) : null}
+                  </dl>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => setDetailClient(client)}
+                    >
+                      View
+                    </Button>
+                    {canEdit ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => openEdit(client)}
+                        aria-label={`Edit ${client.name}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                    ) : null}
+                    {canDelete ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void handleDelete(client)}
+                        aria-label={`Delete ${client.name}`}
+                        className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
+                    <th className="px-5 py-2.5">Client</th>
+                    <th className="px-5 py-2.5">Contact</th>
+                    <th className="px-5 py-2.5">GSTIN / State</th>
+                    <th className="px-5 py-2.5">Currency</th>
+                    <th className="px-5 py-2.5 text-right">Billed</th>
+                    <th className="px-5 py-2.5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#E5E5E0]">
+                  {filtered.map((client) => (
+                    <tr
+                      key={client.id}
+                      className="cursor-pointer hover:bg-[#FAFAF8]"
+                      onClick={() => setDetailClient(client)}
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-[#111827]">{client.name}</p>
+                        {client.companyName ? (
+                          <p className="text-xs text-[#52525B]">{client.companyName}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-5 py-3 text-xs text-[#52525B]">
+                        {canContacts ? (
+                          <>
+                            <p>{client.email ?? '—'}</p>
+                            <p className="tabular-nums">{client.phone ?? client.whatsapp ?? ''}</p>
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 italic text-[#A1A1AA]">
+                            <EyeOff className="h-3 w-3" />
+                            Hidden by role
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3 font-mono text-xs text-[#3F3F46]">
+                        {client.gstin ?? '—'}
+                        {client.stateCode ? (
+                          <span className="ml-1.5 text-[#71717A]">({client.stateCode})</span>
+                        ) : null}
+                      </td>
+                      <td className="px-5 py-3">
+                        <Badge>{client.currency}</Badge>
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium text-[#111827] tabular-nums">
+                        {client.totalBilledPaise != null
+                          ? formatPaise(client.totalBilledPaise, client.currency)
+                          : '—'}
+                      </td>
+                      <td
+                        className="px-5 py-3 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1">
+                          {canEdit ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEdit(client)}
+                              aria-label={`Edit ${client.name}`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null}
+                          {canDelete ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void handleDelete(client)}
+                              aria-label={`Delete ${client.name}`}
+                              className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -332,10 +440,10 @@ export function ClientsPage() {
             onClick={() => setDetailClient(null)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[#E5E5E0] bg-white shadow-xl">
-            <div className="flex items-start justify-between border-b border-[#E5E5E0] px-5 py-4">
-              <div>
-                <h2 className="studio-heading text-base font-semibold text-[#111827]">
+          <aside className="relative z-10 flex h-[100dvh] w-full flex-col border-l border-[#E5E5E0] bg-white shadow-xl sm:max-w-lg">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E5E5E0] px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="min-w-0">
+                <h2 className="studio-heading break-words text-base font-semibold text-[#111827]">
                   {detailClient.name}
                 </h2>
                 <p className="text-xs text-[#52525B]">{detailClient.companyName ?? 'Individual'}</p>
@@ -343,13 +451,13 @@ export function ClientsPage() {
               <button
                 type="button"
                 onClick={() => setDetailClient(null)}
-                className="rounded p-1 text-[#52525B] hover:bg-[#F4F4F1]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[#52525B] hover:bg-[#F4F4F1] sm:h-7 sm:w-7"
                 aria-label="Close client detail"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
+            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm sm:px-5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] p-3">
                   <p className="text-[11px] uppercase text-[#71717A]">Total Billed</p>
@@ -434,7 +542,7 @@ export function ClientsPage() {
               ) : null}
             </div>
             {canEdit ? (
-              <div className="flex justify-end gap-2 border-t border-[#E5E5E0] bg-[#FAFAF8] px-5 py-3">
+              <div className="pb-safe flex justify-end gap-2 border-t border-[#E5E5E0] bg-[#FAFAF8] px-4 pt-3 sm:px-5 sm:py-3">
                 <Button
                   size="sm"
                   onClick={() => {

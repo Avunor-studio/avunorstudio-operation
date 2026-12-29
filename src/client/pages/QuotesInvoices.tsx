@@ -393,15 +393,15 @@ export function QuotesInvoicesPage() {
 
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-[7px] border border-[#E5E5E0] bg-white p-0.5">
+      <div className="mb-4 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-full rounded-[7px] border border-[#E5E5E0] bg-white p-0.5 sm:inline-flex sm:w-auto">
           {canInvoicesView ? (
             <button
               type="button"
               onClick={() => setActiveTab('invoice')}
               className={cn(
-                'rounded-[5px] px-3.5 py-1.5 text-xs font-medium',
-                activeTab === 'invoice' ? 'bg-[#18181B] text-white' : 'text-[#52525B]',
+                'flex-1 rounded-[5px] px-3.5 py-1.5 text-center text-xs font-medium transition-colors sm:flex-initial',
+                activeTab === 'invoice' ? 'bg-[#18181B] text-white' : 'text-[#52525B] hover:text-[#111827]',
               )}
             >
               Invoices ({documents.filter((d) => d.type === 'invoice').length})
@@ -412,8 +412,8 @@ export function QuotesInvoicesPage() {
               type="button"
               onClick={() => setActiveTab('quote')}
               className={cn(
-                'rounded-[5px] px-3.5 py-1.5 text-xs font-medium',
-                activeTab === 'quote' ? 'bg-[#18181B] text-white' : 'text-[#52525B]',
+                'flex-1 rounded-[5px] px-3.5 py-1.5 text-center text-xs font-medium transition-colors sm:flex-initial',
+                activeTab === 'quote' ? 'bg-[#18181B] text-white' : 'text-[#52525B] hover:text-[#111827]',
               )}
             >
               Quotes ({documents.filter((d) => d.type === 'quote').length})
@@ -425,7 +425,7 @@ export function QuotesInvoicesPage() {
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-8 rounded-[7px] border border-[#D4D4CE] bg-white px-2.5 text-xs text-[#111827] focus:border-[#18181B] focus:outline-none"
+          className="h-9 w-full rounded-[7px] border border-[#D4D4CE] bg-white px-2.5 text-xs text-[#111827] focus:border-[#18181B] focus:outline-none sm:h-8 sm:w-auto"
         >
           <option value="all">All statuses</option>
           <option value="draft">Draft</option>
@@ -450,167 +450,345 @@ export function QuotesInvoicesPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
-                  <th className="px-5 py-2.5">Number</th>
-                  <th className="px-5 py-2.5">Client</th>
-                  <th className="px-5 py-2.5">Status</th>
-                  <th className="px-5 py-2.5">Issued / Due</th>
-                  <th className="px-5 py-2.5 text-right">Total</th>
-                  <th className="px-5 py-2.5 text-right">Balance</th>
-                  <th className="px-5 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E5E0]">
-                {filtered.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-[#FAFAF8]">
-                    <td className="px-5 py-3">
-                      <p className="font-mono text-xs font-semibold text-[#111827]">
-                        {doc.docNumber}
-                      </p>
-                      {doc.title ? (
-                        <p className="truncate text-xs text-[#52525B]">{doc.title}</p>
+          <>
+            {/* Mobile & Tablet Card List */}
+            <div className="divide-y divide-[#E5E5E0] lg:hidden">
+              {filtered.map((doc) => {
+                const canManageDoc =
+                  (doc.type === 'invoice' && canInvoicesManage) ||
+                  (doc.type === 'quote' && canQuotesManage);
+                const balanceToneClass =
+                  doc.balanceDuePaise > 0 && doc.status === 'overdue'
+                    ? 'text-[#DC2626]'
+                    : doc.balanceDuePaise > 0
+                      ? 'text-[#D97706]'
+                      : 'text-[#059669]';
+                return (
+                  <article key={doc.id} className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs font-semibold text-[#111827]">
+                          {doc.docNumber}
+                        </p>
+                        {doc.title ? (
+                          <p className="mt-0.5 break-words text-sm font-medium text-[#111827]">
+                            {doc.title}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="shrink-0">
+                        <StatusPill status={doc.status} />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#52525B]">
+                      <span className="font-medium text-[#3F3F46]">{doc.clientName ?? '—'}</span>
+                      <span aria-hidden="true" className="text-[#D4D4CE]">·</span>
+                      <span className="tabular-nums">Issued {formatDate(doc.issueDate)}</span>
+                      {doc.dueDate ? (
+                        <>
+                          <span aria-hidden="true" className="text-[#D4D4CE]">·</span>
+                          <span className="tabular-nums">Due {formatDate(doc.dueDate)}</span>
+                        </>
                       ) : null}
-                    </td>
-                    <td className="px-5 py-3 text-[#3F3F46]">{doc.clientName ?? '—'}</td>
-                    <td className="px-5 py-3">
-                      <StatusPill status={doc.status} />
-                    </td>
-                    <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
-                      <p>{formatDate(doc.issueDate)}</p>
-                      {doc.dueDate ? <p>Due {formatDate(doc.dueDate)}</p> : null}
-                      {doc.validUntil ? <p>Valid {formatDate(doc.validUntil)}</p> : null}
-                    </td>
-                    <td className="px-5 py-3 text-right font-medium tabular-nums text-[#111827]">
-                      {formatPaise(doc.totalPaise, doc.currency)}
-                    </td>
-                    <td className="px-5 py-3 text-right font-medium tabular-nums">
-                      <span
-                        className={
-                          doc.balanceDuePaise > 0 && doc.status === 'overdue'
-                            ? 'text-[#DC2626]'
-                            : doc.balanceDuePaise > 0
-                              ? 'text-[#D97706]'
-                              : 'text-[#059669]'
-                        }
-                      >
-                        {formatPaise(doc.balanceDuePaise, doc.currency)}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        {doc.status === 'draft' &&
-                        ((doc.type === 'invoice' && canInvoicesManage) ||
-                          (doc.type === 'quote' && canQuotesManage)) ? (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => void handleMarkSent(doc)}
-                            title={`Mark ${doc.type} as sent`}
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                            Mark Sent
-                          </Button>
-                        ) : null}
-                        {doc.type === 'quote' && canInvoicesManage ? (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => void handleConvert(doc)}
-                            title="Convert quote to invoice"
-                          >
-                            <ArrowRightLeft className="h-3.5 w-3.5" />
-                            Convert
-                          </Button>
-                        ) : null}
-                        {doc.type === 'invoice' &&
-                        canRecordPayments &&
-                        doc.balanceDuePaise > 0 &&
-                        doc.status !== 'void' ? (
-                          <Button
-                            variant="success"
-                            size="sm"
-                            onClick={() => openPaymentModal(doc)}
-                          >
-                            <IndianRupee className="h-3.5 w-3.5" />
-                            Pay
-                          </Button>
-                        ) : null}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void handleCopyLink(doc)}
-                          title="Copy client share link"
-                        >
-                          {copiedId === doc.id ? (
-                            <Check className="h-3.5 w-3.5 text-[#059669]" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
-                        <a
-                          href={`/invoice/${doc.shareToken}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#D4D4CE] bg-white px-2.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1]"
-                          title="Open public invoice page"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          View
-                        </a>
+                      {doc.validUntil ? (
+                        <>
+                          <span aria-hidden="true" className="text-[#D4D4CE]">·</span>
+                          <span className="tabular-nums">Valid {formatDate(doc.validUntil)}</span>
+                        </>
+                      ) : null}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] px-3 py-2">
+                      <div>
+                        <p className="text-[10px] font-medium uppercase tracking-[0.05em] text-[#71717A]">
+                          Total
+                        </p>
+                        <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#111827]">
+                          {formatPaise(doc.totalPaise, doc.currency)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-medium uppercase tracking-[0.05em] text-[#71717A]">
+                          Balance Due
+                        </p>
+                        <p className={cn('mt-0.5 text-sm font-semibold tabular-nums', balanceToneClass)}>
+                          {formatPaise(doc.balanceDuePaise, doc.currency)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {doc.status === 'draft' && canManageDoc ? (
                         <Button
                           variant="secondary"
                           size="sm"
-                          disabled={downloadingId === doc.id}
-                          onClick={() => void handleDownloadPdf(doc)}
-                          title="Download PDF"
+                          className="h-9 px-3"
+                          onClick={() => void handleMarkSent(doc)}
                         >
-                          {downloadingId === doc.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Download className="h-3.5 w-3.5" />
-                          )}
-                          {downloadingId === doc.id ? 'Downloading…' : 'Download PDF'}
+                          <Send className="h-3.5 w-3.5" />
+                          Mark Sent
                         </Button>
-                        {doc.status === 'draft' &&
-                        ((doc.type === 'invoice' && canInvoicesManage) ||
-                          (doc.type === 'quote' && canQuotesManage)) ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleDeleteOrVoid(doc)}
-                            title={`Delete draft ${doc.type}`}
-                            aria-label={`Delete draft ${doc.docNumber}`}
-                            className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        ) : null}
-                        {doc.type === 'invoice' &&
-                        canInvoicesManage &&
-                        doc.status !== 'draft' &&
-                        doc.status !== 'void' &&
-                        doc.status !== 'paid' ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleDeleteOrVoid(doc)}
-                            title="Void invoice"
-                            aria-label={`Void invoice ${doc.docNumber}`}
-                            className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </td>
+                      ) : null}
+                      {doc.type === 'quote' && canInvoicesManage ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="h-9 px-3"
+                          onClick={() => void handleConvert(doc)}
+                        >
+                          <ArrowRightLeft className="h-3.5 w-3.5" />
+                          Convert
+                        </Button>
+                      ) : null}
+                      {doc.type === 'invoice' &&
+                      canRecordPayments &&
+                      doc.balanceDuePaise > 0 &&
+                      doc.status !== 'void' ? (
+                        <Button
+                          variant="success"
+                          size="sm"
+                          className="h-9 px-3"
+                          onClick={() => openPaymentModal(doc)}
+                        >
+                          <IndianRupee className="h-3.5 w-3.5" />
+                          Pay
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-9 px-3"
+                        disabled={downloadingId === doc.id}
+                        onClick={() => void handleDownloadPdf(doc)}
+                      >
+                        {downloadingId === doc.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        {downloadingId === doc.id ? 'Downloading…' : 'Download PDF'}
+                      </Button>
+                      <a
+                        href={`/invoice/${doc.shareToken}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[7px] border border-[#D4D4CE] bg-white px-3 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        View
+                      </a>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-9 px-3"
+                        onClick={() => void handleCopyLink(doc)}
+                        title="Copy client share link"
+                      >
+                        {copiedId === doc.id ? (
+                          <Check className="h-3.5 w-3.5 text-[#059669]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        {copiedId === doc.id ? 'Copied' : 'Copy'}
+                      </Button>
+                      {doc.status === 'draft' && canManageDoc ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleDeleteOrVoid(doc)}
+                          aria-label={`Delete draft ${doc.docNumber}`}
+                          className="h-9 px-3 text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </Button>
+                      ) : null}
+                      {doc.type === 'invoice' &&
+                      canInvoicesManage &&
+                      doc.status !== 'draft' &&
+                      doc.status !== 'void' &&
+                      doc.status !== 'paid' ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleDeleteOrVoid(doc)}
+                          aria-label={`Void invoice ${doc.docNumber}`}
+                          className="h-9 px-3 text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                          Void
+                        </Button>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto lg:block">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
+                    <th className="px-5 py-2.5">Number</th>
+                    <th className="px-5 py-2.5">Client</th>
+                    <th className="px-5 py-2.5">Status</th>
+                    <th className="px-5 py-2.5">Issued / Due</th>
+                    <th className="px-5 py-2.5 text-right">Total</th>
+                    <th className="px-5 py-2.5 text-right">Balance</th>
+                    <th className="px-5 py-2.5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#E5E5E0]">
+                  {filtered.map((doc) => (
+                    <tr key={doc.id} className="hover:bg-[#FAFAF8]">
+                      <td className="px-5 py-3">
+                        <p className="font-mono text-xs font-semibold text-[#111827]">
+                          {doc.docNumber}
+                        </p>
+                        {doc.title ? (
+                          <p className="truncate text-xs text-[#52525B]">{doc.title}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-5 py-3 text-[#3F3F46]">{doc.clientName ?? '—'}</td>
+                      <td className="px-5 py-3">
+                        <StatusPill status={doc.status} />
+                      </td>
+                      <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
+                        <p>{formatDate(doc.issueDate)}</p>
+                        {doc.dueDate ? <p>Due {formatDate(doc.dueDate)}</p> : null}
+                        {doc.validUntil ? <p>Valid {formatDate(doc.validUntil)}</p> : null}
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium tabular-nums text-[#111827]">
+                        {formatPaise(doc.totalPaise, doc.currency)}
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium tabular-nums">
+                        <span
+                          className={
+                            doc.balanceDuePaise > 0 && doc.status === 'overdue'
+                              ? 'text-[#DC2626]'
+                              : doc.balanceDuePaise > 0
+                                ? 'text-[#D97706]'
+                                : 'text-[#059669]'
+                          }
+                        >
+                          {formatPaise(doc.balanceDuePaise, doc.currency)}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                          {doc.status === 'draft' &&
+                          ((doc.type === 'invoice' && canInvoicesManage) ||
+                            (doc.type === 'quote' && canQuotesManage)) ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void handleMarkSent(doc)}
+                              title={`Mark ${doc.type} as sent`}
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              Mark Sent
+                            </Button>
+                          ) : null}
+                          {doc.type === 'quote' && canInvoicesManage ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void handleConvert(doc)}
+                              title="Convert quote to invoice"
+                            >
+                              <ArrowRightLeft className="h-3.5 w-3.5" />
+                              Convert
+                            </Button>
+                          ) : null}
+                          {doc.type === 'invoice' &&
+                          canRecordPayments &&
+                          doc.balanceDuePaise > 0 &&
+                          doc.status !== 'void' ? (
+                            <Button
+                              variant="success"
+                              size="sm"
+                              onClick={() => openPaymentModal(doc)}
+                            >
+                              <IndianRupee className="h-3.5 w-3.5" />
+                              Pay
+                            </Button>
+                          ) : null}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleCopyLink(doc)}
+                            title="Copy client share link"
+                          >
+                            {copiedId === doc.id ? (
+                              <Check className="h-3.5 w-3.5 text-[#059669]" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                          <a
+                            href={`/invoice/${doc.shareToken}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#D4D4CE] bg-white px-2.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1]"
+                            title="Open public invoice page"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            View
+                          </a>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={downloadingId === doc.id}
+                            onClick={() => void handleDownloadPdf(doc)}
+                            title="Download PDF"
+                          >
+                            {downloadingId === doc.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            {downloadingId === doc.id ? 'Downloading…' : 'Download PDF'}
+                          </Button>
+                          {doc.status === 'draft' &&
+                          ((doc.type === 'invoice' && canInvoicesManage) ||
+                            (doc.type === 'quote' && canQuotesManage)) ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void handleDeleteOrVoid(doc)}
+                              title={`Delete draft ${doc.type}`}
+                              aria-label={`Delete draft ${doc.docNumber}`}
+                              className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null}
+                          {doc.type === 'invoice' &&
+                          canInvoicesManage &&
+                          doc.status !== 'draft' &&
+                          doc.status !== 'void' &&
+                          doc.status !== 'paid' ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void handleDeleteOrVoid(doc)}
+                              title="Void invoice"
+                              aria-label={`Void invoice ${doc.docNumber}`}
+                              className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -706,7 +884,7 @@ export function QuotesInvoicesPage() {
             )}
           </div>
 
-          <div className="flex items-center justify-between rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] px-3.5 py-2.5">
+          <div className="flex flex-col gap-3 rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-semibold text-[#111827]">GST Supply Type</p>
               <p className="text-[11px] text-[#52525B]">
@@ -715,12 +893,12 @@ export function QuotesInvoicesPage() {
                   : 'Intra-state supply: Split evenly into CGST + SGST'}
               </p>
             </div>
-            <div className="inline-flex rounded-[6px] border border-[#D4D4CE] bg-white p-0.5 text-xs">
+            <div className="flex w-full rounded-[6px] border border-[#D4D4CE] bg-white p-0.5 text-xs sm:inline-flex sm:w-auto">
               <button
                 type="button"
                 onClick={() => setDocForm({ ...docForm, isInterstate: false })}
                 className={cn(
-                  'rounded px-2.5 py-1 font-medium',
+                  'flex-1 rounded px-2.5 py-1.5 font-medium sm:flex-initial sm:py-1',
                   !docForm.isInterstate ? 'bg-[#18181B] text-white' : 'text-[#52525B]',
                 )}
               >
@@ -730,7 +908,7 @@ export function QuotesInvoicesPage() {
                 type="button"
                 onClick={() => setDocForm({ ...docForm, isInterstate: true })}
                 className={cn(
-                  'rounded px-2.5 py-1 font-medium',
+                  'flex-1 rounded px-2.5 py-1.5 font-medium sm:flex-initial sm:py-1',
                   docForm.isInterstate ? 'bg-[#18181B] text-white' : 'text-[#52525B]',
                 )}
               >
@@ -741,7 +919,7 @@ export function QuotesInvoicesPage() {
 
           {/* Line Items */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-[0.06em] text-[#52525B]">
                 Line Items
               </span>
@@ -754,90 +932,166 @@ export function QuotesInvoicesPage() {
                 Add Item
               </Button>
             </div>
-            <div className="space-y-2">
-              {lineItems.map((item) => (
+            <div className="hidden px-2.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#71717A] md:grid md:grid-cols-[minmax(0,1fr)_82px_60px_72px_92px_68px_32px] md:gap-2">
+              <span>Description</span>
+              <span>SAC / HSN</span>
+              <span>Qty</span>
+              <span>Unit</span>
+              <span>Rate ({docForm.currency === 'INR' ? '₹' : docForm.currency})</span>
+              <span>GST %</span>
+              <span aria-hidden="true" />
+            </div>
+            <div className="space-y-2.5">
+              {lineItems.map((item, idx) => (
                 <div
                   key={item.id}
-                  className="grid grid-cols-1 gap-2 rounded-[8px] border border-[#E5E5E0] p-2.5 sm:grid-cols-[1fr_92px_70px_110px_80px_32px]"
+                  className="space-y-2.5 rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8]/60 p-3 md:grid md:grid-cols-[minmax(0,1fr)_82px_60px_72px_92px_68px_32px] md:items-center md:gap-2 md:space-y-0 md:bg-white md:p-2"
                 >
-                  <input
-                    placeholder="Description"
-                    value={item.description}
-                    onChange={(e) =>
-                      setLineItems((prev) =>
-                        prev.map((l) =>
-                          l.id === item.id ? { ...l, description: e.target.value } : l,
-                        ),
-                      )
-                    }
-                    className="h-8 rounded-[6px] border border-[#D4D4CE] px-2 text-xs focus:border-[#18181B] focus:outline-none"
-                  />
-                  <input
-                    placeholder="SAC/HSN"
-                    value={item.hsnSac}
-                    onChange={(e) =>
-                      setLineItems((prev) =>
-                        prev.map((l) => (l.id === item.id ? { ...l, hsnSac: e.target.value } : l)),
-                      )
-                    }
-                    className="h-8 rounded-[6px] border border-[#D4D4CE] px-2 font-mono text-xs focus:border-[#18181B] focus:outline-none"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="Qty"
-                    value={item.quantity}
-                    onChange={(e) =>
-                      setLineItems((prev) =>
-                        prev.map((l) => (l.id === item.id ? { ...l, quantity: e.target.value } : l)),
-                      )
-                    }
-                    className="h-8 rounded-[6px] border border-[#D4D4CE] px-2 text-xs tabular-nums focus:border-[#18181B] focus:outline-none"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="Unit ₹"
-                    value={item.unitPriceRupees}
-                    onChange={(e) =>
-                      setLineItems((prev) =>
-                        prev.map((l) =>
-                          l.id === item.id ? { ...l, unitPriceRupees: e.target.value } : l,
-                        ),
-                      )
-                    }
-                    className="h-8 rounded-[6px] border border-[#D4D4CE] px-2 text-xs tabular-nums focus:border-[#18181B] focus:outline-none"
-                  />
-                  <select
-                    aria-label="GST rate"
-                    value={item.taxRatePct}
-                    onChange={(e) =>
-                      setLineItems((prev) =>
-                        prev.map((l) =>
-                          l.id === item.id ? { ...l, taxRatePct: e.target.value } : l,
-                        ),
-                      )
-                    }
-                    className="h-8 rounded-[6px] border border-[#D4D4CE] bg-white px-1.5 text-xs tabular-nums focus:border-[#18181B] focus:outline-none"
-                  >
-                    <option value="0">0%</option>
-                    <option value="5">5%</option>
-                    <option value="12">12%</option>
-                    <option value="18">18%</option>
-                    <option value="28">28%</option>
-                    {!['0', '5', '12', '18', '28'].includes(item.taxRatePct) ? (
-                      <option value={item.taxRatePct}>{item.taxRatePct}%</option>
-                    ) : null}
-                  </select>
+                  <div className="flex items-center justify-between md:hidden">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#71717A]">
+                      Item {idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={lineItems.length === 1}
+                      onClick={() =>
+                        setLineItems((prev) => prev.filter((l) => l.id !== item.id))
+                      }
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-30"
+                      aria-label={`Remove line item ${idx + 1}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <label className="block md:contents">
+                    <span className="mb-1 block text-[11px] font-medium text-[#52525B] md:hidden">
+                      Description
+                    </span>
+                    <input
+                      placeholder="e.g. Website design & build"
+                      value={item.description}
+                      onChange={(e) =>
+                        setLineItems((prev) =>
+                          prev.map((l) =>
+                            l.id === item.id ? { ...l, description: e.target.value } : l,
+                          ),
+                        )
+                      }
+                      className="h-9 w-full rounded-[6px] border border-[#D4D4CE] bg-white px-2.5 text-xs text-[#111827] focus:border-[#18181B] focus:outline-none md:h-8 md:px-2"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 md:contents">
+                    <label className="block md:contents">
+                      <span className="mb-1 block text-[11px] font-medium text-[#52525B] md:hidden">
+                        SAC / HSN
+                      </span>
+                      <input
+                        placeholder="998314"
+                        value={item.hsnSac}
+                        onChange={(e) =>
+                          setLineItems((prev) =>
+                            prev.map((l) =>
+                              l.id === item.id ? { ...l, hsnSac: e.target.value } : l,
+                            ),
+                          )
+                        }
+                        className="h-9 w-full rounded-[6px] border border-[#D4D4CE] bg-white px-2.5 font-mono text-xs text-[#111827] focus:border-[#18181B] focus:outline-none md:h-8 md:px-2"
+                      />
+                    </label>
+                    <label className="block md:contents">
+                      <span className="mb-1 block text-[11px] font-medium text-[#52525B] md:hidden">
+                        Qty
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="1"
+                        value={item.quantity}
+                        onChange={(e) =>
+                          setLineItems((prev) =>
+                            prev.map((l) =>
+                              l.id === item.id ? { ...l, quantity: e.target.value } : l,
+                            ),
+                          )
+                        }
+                        className="h-9 w-full rounded-[6px] border border-[#D4D4CE] bg-white px-2.5 text-xs tabular-nums text-[#111827] focus:border-[#18181B] focus:outline-none md:h-8 md:px-2"
+                      />
+                    </label>
+                    <label className="block md:contents">
+                      <span className="mb-1 block text-[11px] font-medium text-[#52525B] md:hidden">
+                        Unit
+                      </span>
+                      <input
+                        placeholder="service"
+                        value={item.unit}
+                        onChange={(e) =>
+                          setLineItems((prev) =>
+                            prev.map((l) =>
+                              l.id === item.id ? { ...l, unit: e.target.value } : l,
+                            ),
+                          )
+                        }
+                        className="h-9 w-full rounded-[6px] border border-[#D4D4CE] bg-white px-2.5 text-xs text-[#111827] focus:border-[#18181B] focus:outline-none md:h-8 md:px-2"
+                      />
+                    </label>
+                    <label className="block md:contents">
+                      <span className="mb-1 block text-[11px] font-medium text-[#52525B] md:hidden">
+                        Rate ({docForm.currency === 'INR' ? '₹' : docForm.currency})
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="0"
+                        value={item.unitPriceRupees}
+                        onChange={(e) =>
+                          setLineItems((prev) =>
+                            prev.map((l) =>
+                              l.id === item.id ? { ...l, unitPriceRupees: e.target.value } : l,
+                            ),
+                          )
+                        }
+                        className="h-9 w-full rounded-[6px] border border-[#D4D4CE] bg-white px-2.5 text-xs tabular-nums text-[#111827] focus:border-[#18181B] focus:outline-none md:h-8 md:px-2"
+                      />
+                    </label>
+                    <label className="col-span-2 block sm:col-span-1 md:contents">
+                      <span className="mb-1 block text-[11px] font-medium text-[#52525B] md:hidden">
+                        GST %
+                      </span>
+                      <select
+                        aria-label="GST rate"
+                        value={item.taxRatePct}
+                        onChange={(e) =>
+                          setLineItems((prev) =>
+                            prev.map((l) =>
+                              l.id === item.id ? { ...l, taxRatePct: e.target.value } : l,
+                            ),
+                          )
+                        }
+                        className="h-9 w-full rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs tabular-nums text-[#111827] focus:border-[#18181B] focus:outline-none md:h-8 md:px-1.5"
+                      >
+                        <option value="0">0%</option>
+                        <option value="5">5%</option>
+                        <option value="12">12%</option>
+                        <option value="18">18%</option>
+                        <option value="28">28%</option>
+                        {!['0', '5', '12', '18', '28'].includes(item.taxRatePct) ? (
+                          <option value={item.taxRatePct}>{item.taxRatePct}%</option>
+                        ) : null}
+                      </select>
+                    </label>
+                  </div>
+
                   <button
                     type="button"
                     disabled={lineItems.length === 1}
                     onClick={() =>
                       setLineItems((prev) => prev.filter((l) => l.id !== item.id))
                     }
-                    className="flex h-8 w-8 items-center justify-center rounded text-[#A1A1AA] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-30"
+                    className="hidden h-8 w-8 items-center justify-center rounded text-[#A1A1AA] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-30 md:flex"
                     aria-label="Remove line item"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -862,7 +1116,7 @@ export function QuotesInvoicesPage() {
                 onChange={(e) => setDocForm({ ...docForm, terms: e.target.value })}
               />
             </div>
-            <div className="rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] p-3.5 text-xs">
+            <div className="w-full rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] p-3.5 text-xs">
               <div className="flex justify-between py-1">
                 <span className="text-[#52525B]">Subtotal</span>
                 <span className="tabular-nums text-[#111827]">

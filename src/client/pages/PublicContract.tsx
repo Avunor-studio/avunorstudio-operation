@@ -88,16 +88,21 @@ export function PublicContractPage() {
   const isSigned = contract.status === 'signed' || Boolean(contract.signedAt);
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] px-4 py-10">
+    <div className="min-h-screen bg-[#F7F7F5] px-3 py-4 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-3xl">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-[#111827]">
               {contract.contractNumber}
             </span>
             <StatusPill status={contract.status} />
           </div>
-          <Button variant="secondary" size="sm" onClick={() => void handleDownloadPdf()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-10 w-full sm:h-8 sm:w-auto"
+            onClick={() => void handleDownloadPdf()}
+          >
             <Download className="h-3.5 w-3.5" />
             {isSigned ? 'Download Signed PDF' : 'Download PDF'}
           </Button>
@@ -108,7 +113,7 @@ export function PublicContractPage() {
         {isSigned ? (
           <div className="mb-5 flex items-start gap-3 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3.5 text-sm text-[#065F46]">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-            <div>
+            <div className="min-w-0 break-words">
               <p className="font-semibold">Agreement Signed</p>
               <p className="mt-0.5 text-xs tabular-nums">
                 Signed by {contract.signedByName} on {formatDateTime(contract.signedAt)}.
@@ -118,7 +123,7 @@ export function PublicContractPage() {
         ) : null}
 
         <article className="overflow-hidden rounded-[12px] border border-[#E5E5E0] bg-white">
-          <header className="border-b border-[#E5E5E0] p-6 sm:p-8">
+          <header className="border-b border-[#E5E5E0] p-4 sm:p-8">
             {logoVisible ? (
               <img
                 src="/api/public/logo"
@@ -130,11 +135,11 @@ export function PublicContractPage() {
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
               {contract.studio.studioName} · Client Agreement
             </p>
-            <h1 className="studio-heading mt-1 text-2xl font-semibold text-[#111827]">
+            <h1 className="studio-heading mt-1 break-words text-xl font-semibold text-[#111827] sm:text-2xl">
               {contract.title}
             </h1>
-            <div className="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
-              <div>
+            <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3 sm:gap-4">
+              <div className="min-w-0 break-words">
                 <p className="uppercase text-[#71717A]">Client</p>
                 <p className="mt-0.5 font-medium text-[#111827]">{contract.client.name}</p>
                 {contract.client.companyName ? (
@@ -143,13 +148,13 @@ export function PublicContractPage() {
               </div>
               <div>
                 <p className="uppercase text-[#71717A]">Effective Date</p>
-                <p className="mt-0.5 tabular-nums font-medium text-[#111827]">
+                <p className="mt-0.5 font-medium tabular-nums text-[#111827]">
                   {formatDate(contract.effectiveDate)}
                 </p>
               </div>
               <div>
                 <p className="uppercase text-[#71717A]">Contract Value</p>
-                <p className="mt-0.5 tabular-nums font-medium text-[#111827]">
+                <p className="mt-0.5 font-medium tabular-nums text-[#111827]">
                   {contract.valuePaise != null
                     ? formatPaise(contract.valuePaise, contract.currency)
                     : 'As per scope'}
@@ -158,12 +163,12 @@ export function PublicContractPage() {
             </div>
           </header>
 
-          <div className="whitespace-pre-line p-6 text-sm leading-relaxed text-[#27272A] sm:p-8">
+          <div className="whitespace-pre-line break-words p-4 text-sm leading-relaxed text-[#27272A] sm:p-8">
             {contract.bodyMarkdown}
           </div>
 
           {!isSigned && contract.status !== 'void' ? (
-            <div className="border-t border-[#E5E5E0] bg-[#FAFAF8] p-6 sm:p-8">
+            <div className="border-t border-[#E5E5E0] bg-[#FAFAF8] p-4 sm:p-8">
               <h2 className="studio-heading text-base font-semibold text-[#111827]">
                 Accept &amp; Sign Agreement
               </h2>
@@ -187,17 +192,18 @@ export function PublicContractPage() {
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
-              <label className="mt-4 flex items-start gap-2.5 text-xs text-[#27272A]">
+              <label className="mt-4 flex items-start gap-2.5 py-1 text-xs text-[#27272A]">
                 <input
                   type="checkbox"
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
-                  className="mt-0.5"
+                  className="mt-0.5 h-4 w-4 shrink-0"
                 />
                 <span>I agree to the terms above and authorize this electronic signature.</span>
               </label>
               <div className="mt-4">
                 <Button
+                  className="h-11 w-full sm:h-9 sm:w-auto"
                   disabled={signing || !fullName.trim() || !email.trim() || !agreed}
                   onClick={() => void handleSign()}
                 >

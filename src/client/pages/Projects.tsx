@@ -154,6 +154,15 @@ export function ProjectsPage() {
     }
   }, [selectedProject]);
 
+  useEffect(() => {
+    if (!selectedId) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [selectedId]);
+
   if (!canView) {
     return <AccessDenied permission="projects.view_all or projects.view_assigned" />;
   }
@@ -339,7 +348,7 @@ export function ProjectsPage() {
 
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
-      <div className="mb-4 flex flex-wrap gap-1.5">
+      <div className="no-scrollbar -mx-1 mb-4 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-1">
         {(
           [
             { id: 'all', label: 'All' },
@@ -355,7 +364,7 @@ export function ProjectsPage() {
             type="button"
             onClick={() => setStatusFilter(tab.id)}
             className={cn(
-              'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+              'shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors sm:py-1',
               statusFilter === tab.id
                 ? 'border-[#18181B] bg-[#18181B] text-white'
                 : 'border-[#E5E5E0] bg-white text-[#52525B] hover:text-[#111827]',
@@ -370,110 +379,209 @@ export function ProjectsPage() {
         {loading ? (
           <div className="p-8 text-center text-sm text-[#52525B]">Loading projects…</div>
         ) : filtered.length === 0 ? (
-          <div className="p-6">
+          <div className="p-4 sm:p-6">
             <EmptyState
               title="No projects match this filter"
               description="Create a project or switch the status filter above."
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
-                  <th className="px-5 py-2.5">Project</th>
-                  <th className="px-5 py-2.5">Client</th>
-                  <th className="px-5 py-2.5">Status</th>
-                  <th className="px-5 py-2.5">Milestones</th>
-                  <th className="px-5 py-2.5">Due Date</th>
-                  {canProfit ? <th className="px-5 py-2.5 text-right">Budget</th> : null}
-                  <th className="px-5 py-2.5 text-right">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E5E0]">
-                {filtered.map((project) => {
-                  const totalMs = project.milestones?.length ?? 0;
-                  const doneMs =
-                    project.milestones?.filter((m) => m.status === 'completed').length ?? 0;
-                  return (
-                    <tr
-                      key={project.id}
-                      onClick={() => setSelectedId(project.id)}
-                      className="cursor-pointer hover:bg-[#FAFAF8]"
-                    >
-                      <td className="px-5 py-3">
-                        <p className="font-medium text-[#111827]">{project.name}</p>
-                        {project.code ? (
-                          <p className="font-mono text-[11px] text-[#71717A]">{project.code}</p>
+          <>
+            {/* Mobile Card List */}
+            <div className="divide-y divide-[#E5E5E0] md:hidden">
+              {filtered.map((project) => {
+                const totalMs = project.milestones?.length ?? 0;
+                const doneMs =
+                  project.milestones?.filter((m) => m.status === 'completed').length ?? 0;
+                return (
+                  <div key={project.id} className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-semibold text-[#111827]">
+                          {project.name}
+                        </p>
+                        <p className="break-words text-xs text-[#52525B]">
+                          {project.clientName ?? '—'}
+                          {project.code ? (
+                            <span className="ml-1.5 font-mono text-[11px] text-[#71717A]">
+                              · {project.code}
+                            </span>
+                          ) : null}
+                        </p>
+                      </div>
+                      {!canEdit ? <StatusPill status={project.status} /> : null}
+                    </div>
+
+                    {canEdit ? (
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-xs text-[#71717A]">Status</span>
+                        <select
+                          aria-label={`Status for ${project.name}`}
+                          value={project.status}
+                          disabled={statusUpdatingId === project.id}
+                          onChange={(e) =>
+                            void handleStatusChange(project, e.target.value as ProjectStatus)
+                          }
+                          className="h-9 min-w-0 flex-1 rounded-[7px] border border-[#D4D4CE] bg-white px-2.5 text-sm font-medium text-[#111827] focus:border-[#18181B] focus:outline-none disabled:opacity-60"
+                        >
+                          <option value="planned">Planned</option>
+                          <option value="active">Active</option>
+                          <option value="on_hold">On Hold</option>
+                          <option value="completed">Completed</option>
+                          <option value="archived">Archived</option>
+                        </select>
+                        {statusUpdatingId === project.id ? (
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#52525B]" />
                         ) : null}
-                      </td>
-                      <td className="px-5 py-3 text-[#52525B]">{project.clientName ?? '—'}</td>
-                      <td className="px-5 py-3" onClick={(e) => e.stopPropagation()}>
-                        {canEdit ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <select
-                              aria-label={`Status for ${project.name}`}
-                              value={project.status}
-                              disabled={statusUpdatingId === project.id}
-                              onChange={(e) =>
-                                void handleStatusChange(project, e.target.value as ProjectStatus)
-                              }
-                              className="h-7 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs font-medium text-[#111827] focus:border-[#18181B] focus:outline-none disabled:opacity-60"
+                      </div>
+                    ) : null}
+
+                    <dl className="grid grid-cols-2 gap-2 rounded-[8px] border border-[#E5E5E0] bg-[#FAFAF8] p-2.5 text-xs">
+                      <div>
+                        <dt className="text-[10px] uppercase text-[#71717A]">Milestones</dt>
+                        <dd className="mt-0.5 font-medium tabular-nums text-[#111827]">
+                          {totalMs > 0 ? `${doneMs}/${totalMs} done` : '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] uppercase text-[#71717A]">Due Date</dt>
+                        <dd className="mt-0.5 font-medium tabular-nums text-[#111827]">
+                          {formatDate(project.dueDate)}
+                        </dd>
+                      </div>
+                      {canProfit ? (
+                        <div className="col-span-2 border-t border-[#E5E5E0] pt-2">
+                          <dt className="text-[10px] uppercase text-[#71717A]">Budget</dt>
+                          <dd className="mt-0.5 font-semibold tabular-nums text-[#111827]">
+                            {formatPaise(project.budgetPaise, project.currency)}
+                          </dd>
+                        </div>
+                      ) : null}
+                    </dl>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => setSelectedId(project.id)}
+                      >
+                        Open
+                      </Button>
+                      {canEdit ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openEdit(project)}
+                        >
+                          Edit
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
+                    <th className="px-5 py-2.5">Project</th>
+                    <th className="px-5 py-2.5">Client</th>
+                    <th className="px-5 py-2.5">Status</th>
+                    <th className="px-5 py-2.5">Milestones</th>
+                    <th className="px-5 py-2.5">Due Date</th>
+                    {canProfit ? <th className="px-5 py-2.5 text-right">Budget</th> : null}
+                    <th className="px-5 py-2.5 text-right">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E5E0]">
+                  {filtered.map((project) => {
+                    const totalMs = project.milestones?.length ?? 0;
+                    const doneMs =
+                      project.milestones?.filter((m) => m.status === 'completed').length ?? 0;
+                    return (
+                      <tr
+                        key={project.id}
+                        onClick={() => setSelectedId(project.id)}
+                        className="cursor-pointer hover:bg-[#FAFAF8]"
+                      >
+                        <td className="px-5 py-3">
+                          <p className="font-medium text-[#111827]">{project.name}</p>
+                          {project.code ? (
+                            <p className="font-mono text-[11px] text-[#71717A]">{project.code}</p>
+                          ) : null}
+                        </td>
+                        <td className="px-5 py-3 text-[#52525B]">{project.clientName ?? '—'}</td>
+                        <td className="px-5 py-3" onClick={(e) => e.stopPropagation()}>
+                          {canEdit ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <select
+                                aria-label={`Status for ${project.name}`}
+                                value={project.status}
+                                disabled={statusUpdatingId === project.id}
+                                onChange={(e) =>
+                                  void handleStatusChange(project, e.target.value as ProjectStatus)
+                                }
+                                className="h-7 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs font-medium text-[#111827] focus:border-[#18181B] focus:outline-none disabled:opacity-60"
+                              >
+                                <option value="planned">Planned</option>
+                                <option value="active">Active</option>
+                                <option value="on_hold">On Hold</option>
+                                <option value="completed">Completed</option>
+                                <option value="archived">Archived</option>
+                              </select>
+                              {statusUpdatingId === project.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#52525B]" />
+                              ) : null}
+                            </div>
+                          ) : (
+                            <StatusPill status={project.status} />
+                          )}
+                        </td>
+                        <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
+                          {totalMs > 0 ? `${doneMs}/${totalMs} done` : '—'}
+                        </td>
+                        <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
+                          {formatDate(project.dueDate)}
+                        </td>
+                        {canProfit ? (
+                          <td className="px-5 py-3 text-right font-medium tabular-nums text-[#111827]">
+                            {formatPaise(project.budgetPaise, project.currency)}
+                          </td>
+                        ) : null}
+                        <td
+                          className="px-5 py-3 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex gap-1">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setSelectedId(project.id)}
                             >
-                              <option value="planned">Planned</option>
-                              <option value="active">Active</option>
-                              <option value="on_hold">On Hold</option>
-                              <option value="completed">Completed</option>
-                              <option value="archived">Archived</option>
-                            </select>
-                            {statusUpdatingId === project.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#52525B]" />
+                              Open
+                            </Button>
+                            {canEdit ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => openEdit(project)}
+                              >
+                                Edit
+                              </Button>
                             ) : null}
                           </div>
-                        ) : (
-                          <StatusPill status={project.status} />
-                        )}
-                      </td>
-                      <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
-                        {totalMs > 0 ? `${doneMs}/${totalMs} done` : '—'}
-                      </td>
-                      <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
-                        {formatDate(project.dueDate)}
-                      </td>
-                      {canProfit ? (
-                        <td className="px-5 py-3 text-right font-medium tabular-nums text-[#111827]">
-                          {formatPaise(project.budgetPaise, project.currency)}
                         </td>
-                      ) : null}
-                      <td
-                        className="px-5 py-3 text-right"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="inline-flex gap-1">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setSelectedId(project.id)}
-                          >
-                            Open
-                          </Button>
-                          {canEdit ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openEdit(project)}
-                            >
-                              Edit
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -485,11 +593,11 @@ export function ProjectsPage() {
             onClick={() => setSelectedId(null)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[#E5E5E0] bg-white shadow-xl">
-            <div className="flex items-start justify-between gap-3 border-b border-[#E5E5E0] px-5 py-4">
-              <div>
+          <aside className="relative z-10 flex h-[100dvh] w-full flex-col border-l border-[#E5E5E0] bg-white shadow-xl sm:max-w-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E5E5E0] px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="studio-heading text-base font-semibold text-[#111827]">
+                  <h2 className="studio-heading break-words text-base font-semibold text-[#111827]">
                     {selectedProject.name}
                   </h2>
                   {canEdit ? (
@@ -501,7 +609,7 @@ export function ProjectsPage() {
                         onChange={(e) =>
                           void handleStatusChange(selectedProject, e.target.value as ProjectStatus)
                         }
-                        className="h-7 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs font-medium text-[#111827] focus:border-[#18181B] focus:outline-none disabled:opacity-60"
+                        className="h-8 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs font-medium text-[#111827] focus:border-[#18181B] focus:outline-none disabled:opacity-60 sm:h-7"
                       >
                         <option value="planned">Planned</option>
                         <option value="active">Active</option>
@@ -525,14 +633,14 @@ export function ProjectsPage() {
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
-                className="rounded p-1 text-[#52525B] hover:bg-[#F4F4F1]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[#52525B] hover:bg-[#F4F4F1] sm:h-7 sm:w-7"
                 aria-label="Close project detail"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">
+            <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-5">
               {/* Financial Strip strictly gated behind profit.view */}
               {canProfit ? (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -644,7 +752,7 @@ export function ProjectsPage() {
                       onChange={(e) =>
                         setNewMilestone({ ...newMilestone, title: e.target.value })
                       }
-                      className="h-8 rounded-[6px] border border-[#D4D4CE] px-2.5 text-xs focus:border-[#18181B] focus:outline-none"
+                      className="h-10 rounded-[6px] border border-[#D4D4CE] px-2.5 text-base focus:border-[#18181B] focus:outline-none sm:h-8 sm:text-xs"
                     />
                     <input
                       type="number"
@@ -653,7 +761,7 @@ export function ProjectsPage() {
                       onChange={(e) =>
                         setNewMilestone({ ...newMilestone, amountRupees: e.target.value })
                       }
-                      className="h-8 rounded-[6px] border border-[#D4D4CE] px-2.5 text-xs tabular-nums focus:border-[#18181B] focus:outline-none"
+                      className="h-10 rounded-[6px] border border-[#D4D4CE] px-2.5 text-base tabular-nums focus:border-[#18181B] focus:outline-none sm:h-8 sm:text-xs"
                     />
                     <input
                       type="date"
@@ -661,7 +769,7 @@ export function ProjectsPage() {
                       onChange={(e) =>
                         setNewMilestone({ ...newMilestone, dueDate: e.target.value })
                       }
-                      className="h-8 rounded-[6px] border border-[#D4D4CE] px-2 text-xs focus:border-[#18181B] focus:outline-none"
+                      className="h-10 rounded-[6px] border border-[#D4D4CE] px-2 text-base focus:border-[#18181B] focus:outline-none sm:h-8 sm:text-xs"
                     />
                     <Button
                       size="sm"
@@ -728,7 +836,7 @@ export function ProjectsPage() {
               </div>
             </div>
             {canEdit ? (
-              <div className="flex items-center justify-between gap-2 border-t border-[#E5E5E0] bg-[#FAFAF8] px-5 py-3">
+              <div className="pb-safe flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E5E0] bg-[#FAFAF8] px-4 pt-3 sm:px-5 sm:py-3">
                 <Button
                   variant="danger"
                   size="sm"

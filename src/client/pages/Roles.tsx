@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Loader2,
@@ -97,7 +97,7 @@ function TriStateControl({
         disabled={disabled}
         onClick={() => onChange('deny')}
         className={cn(
-          'flex h-7 w-8 items-center justify-center border-r border-[#E5E5E0] transition-colors',
+          'flex h-8 w-9 items-center justify-center border-r border-[#E5E5E0] transition-colors sm:h-7 sm:w-8',
           value === 'deny'
             ? 'bg-[#DC2626] text-white'
             : 'text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#DC2626]',
@@ -114,7 +114,7 @@ function TriStateControl({
         disabled={disabled}
         onClick={() => onChange('inherit')}
         className={cn(
-          'flex h-7 w-8 items-center justify-center border-r border-[#E5E5E0] transition-colors',
+          'flex h-8 w-9 items-center justify-center border-r border-[#E5E5E0] transition-colors sm:h-7 sm:w-8',
           value === 'inherit'
             ? 'bg-[#E5E5E0] text-[#111827]'
             : 'text-[#71717A] hover:bg-[#F4F4F1] hover:text-[#111827]',
@@ -131,7 +131,7 @@ function TriStateControl({
         disabled={disabled}
         onClick={() => onChange('allow')}
         className={cn(
-          'flex h-7 w-8 items-center justify-center transition-colors',
+          'flex h-8 w-9 items-center justify-center transition-colors sm:h-7 sm:w-8',
           value === 'allow'
             ? 'bg-[#059669] text-white'
             : 'text-[#71717A] hover:bg-[#ECFDF5] hover:text-[#059669]',
@@ -163,7 +163,6 @@ export function RolesPage() {
   const [saving, setSaving] = useState(false);
   const [assigningKey, setAssigningKey] = useState<string | null>(null);
   const [openPopoverMemberId, setOpenPopoverMemberId] = useState<string | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [previewMemberId, setPreviewMemberId] = useState<string | null>(null);
 
@@ -228,7 +227,8 @@ export function RolesPage() {
   useEffect(() => {
     if (!openPopoverMemberId) return;
     const handleClickOutside = (event: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('[data-role-popover="true"]')) {
         setOpenPopoverMemberId(null);
       }
     };
@@ -444,14 +444,14 @@ export function RolesPage() {
         title="Roles & Access"
         description="Discord-style hierarchical RBAC. Explicit Deny always overrides Allow."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-[7px] border border-[#E5E5E0] bg-white p-0.5">
               {canManageRoles ? (
                 <button
                   type="button"
                   onClick={() => setViewMode('roles')}
                   className={cn(
-                    'rounded-[5px] px-3 py-1 text-xs font-medium',
+                    'rounded-[5px] px-3 py-1.5 text-xs font-medium sm:py-1',
                     viewMode === 'roles' ? 'bg-[#18181B] text-white' : 'text-[#52525B]',
                   )}
                 >
@@ -462,7 +462,7 @@ export function RolesPage() {
                 type="button"
                 onClick={() => setViewMode('members')}
                 className={cn(
-                  'rounded-[5px] px-3 py-1 text-xs font-medium',
+                  'rounded-[5px] px-3 py-1.5 text-xs font-medium sm:py-1',
                   viewMode === 'members' ? 'bg-[#18181B] text-white' : 'text-[#52525B]',
                 )}
               >
@@ -495,9 +495,57 @@ export function RolesPage() {
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
       {viewMode === 'roles' ? (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[270px_1fr]">
-          {/* Left Role Hierarchy List */}
-          <Card padding={false} className="h-fit">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[270px_1fr] lg:gap-5">
+          {/* Mobile Horizontal Role Chip Bar */}
+          <div className="no-scrollbar -mx-1 flex flex-nowrap items-center gap-2 overflow-x-auto px-1 pb-1 lg:hidden">
+            {roles.map((role) => {
+              const count =
+                role.memberCount ??
+                members.filter((m) => m.roles.some((mr) => mr.id === role.id)).length;
+              const active = role.id === selectedRoleId;
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  onClick={() => setSelectedRoleId(role.id)}
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                    active
+                      ? 'border-[#18181B] bg-[#18181B] text-white'
+                      : 'border-[#E5E5E0] bg-white text-[#111827]',
+                  )}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black/10"
+                    style={{ backgroundColor: role.color }}
+                  />
+                  <span>{role.name}</span>
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 text-[10px] tabular-nums',
+                      active ? 'bg-white/15 text-white' : 'bg-[#F4F4F1] text-[#52525B]',
+                    )}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+            {canManageRoles ? (
+              <button
+                type="button"
+                disabled={!canEditRoles}
+                onClick={() => setNewRoleOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-[#D4D4CE] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] hover:border-[#18181B] hover:text-[#111827] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New
+              </button>
+            ) : null}
+          </div>
+
+          {/* Desktop Left Role Hierarchy List */}
+          <Card padding={false} className="hidden h-fit lg:block">
             <div className="flex items-center justify-between border-b border-[#E5E5E0] px-4 py-3">
               <span className="text-xs font-semibold uppercase tracking-[0.06em] text-[#52525B]">
                 Roles · {roles.length}
@@ -565,13 +613,13 @@ export function RolesPage() {
           {/* Right Role Editor */}
           {selectedRole && draft ? (
             <Card padding={false} className="relative overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E5E0] px-5 py-3.5">
-                <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E5E0] px-4 py-3 sm:px-5 sm:py-3.5">
+                <div className="flex min-w-0 items-center gap-2.5">
                   <span
-                    className="h-3 w-3 rounded-full"
+                    className="h-3 w-3 shrink-0 rounded-full"
                     style={{ backgroundColor: draft.color }}
                   />
-                  <h2 className="studio-heading text-base font-semibold text-[#111827]">
+                  <h2 className="studio-heading truncate text-base font-semibold text-[#111827]">
                     {selectedRole.name}
                   </h2>
                   {selectedRole.isSystem ? <Badge>System</Badge> : null}
@@ -583,7 +631,7 @@ export function RolesPage() {
                       type="button"
                       onClick={() => setRightTab(tab)}
                       className={cn(
-                        'rounded-[5px] px-3 py-1 text-xs font-medium capitalize',
+                        'rounded-[5px] px-3 py-1.5 text-xs font-medium capitalize sm:py-1',
                         rightTab === tab
                           ? 'bg-white text-[#111827] shadow-2xs'
                           : 'text-[#52525B] hover:text-[#111827]',
@@ -595,7 +643,7 @@ export function RolesPage() {
                 </div>
               </div>
 
-              <div className="p-5">
+              <div className="p-4 sm:p-5">
                 {rightTab === 'display' ? (
                   <div className="max-w-lg space-y-4">
                     <Input
@@ -691,23 +739,25 @@ export function RolesPage() {
                           {group.permissions.map((perm) => (
                             <div
                               key={perm.key}
-                              className="flex items-center justify-between gap-4 px-4 py-2.5"
+                              className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-2.5"
                             >
                               <div className="min-w-0">
                                 <p className="text-sm font-medium text-[#111827]">{perm.label}</p>
-                                <p className="text-xs text-[#52525B]">
+                                <p className="break-words text-xs text-[#52525B]">
                                   {perm.description}
-                                  <span className="ml-2 font-mono text-[10px] text-[#A1A1AA]">
+                                  <span className="ml-2 break-all font-mono text-[10px] text-[#A1A1AA]">
                                     {perm.key}
                                   </span>
                                 </p>
                               </div>
-                              <TriStateControl
-                                label={perm.label}
-                                value={getPermState(perm.key)}
-                                disabled={!canEditRoles || isOwnerSystemRole}
-                                onChange={(state) => setPermState(perm.key, state)}
-                              />
+                              <div className="shrink-0 self-start sm:self-center">
+                                <TriStateControl
+                                  label={perm.label}
+                                  value={getPermState(perm.key)}
+                                  disabled={!canEditRoles || isOwnerSystemRole}
+                                  onChange={(state) => setPermState(perm.key, state)}
+                                />
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -813,9 +863,9 @@ export function RolesPage() {
               </div>
 
               {isDirty && canEditRoles ? (
-                <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-[#E5E5E0] bg-[#18181B] px-5 py-3 text-white">
+                <div className="sticky bottom-0 flex flex-col gap-2.5 border-t border-[#E5E5E0] bg-[#18181B] px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5">
                   <p className="text-xs font-medium">Unsaved changes to {selectedRole.name}</p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-end gap-2">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -841,7 +891,168 @@ export function RolesPage() {
         </div>
       ) : (
         <Card padding={false} className="overflow-visible">
-          <div className="overflow-x-auto overflow-y-visible">
+          {/* Mobile Member Cards */}
+          <div className="divide-y divide-[#E5E5E0] md:hidden">
+            {members.map((member) => {
+              const isPopoverOpen = openPopoverMemberId === member.id;
+              return (
+                <div key={member.id} className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold text-[#111827]">
+                        {member.fullName}
+                      </p>
+                      <p className="break-all text-xs text-[#52525B]">
+                        {member.email}
+                        {member.title ? ` · ${member.title}` : ''}
+                      </p>
+                    </div>
+                    <StatusPill status={member.status} />
+                  </div>
+
+                  <div className="relative flex flex-wrap items-center gap-1.5">
+                    {member.roles.map((r) => {
+                      const isProtectedOwner =
+                        member.isOwner && r.name.toLowerCase() === 'owner';
+                      const isRemoving = assigningKey === `${member.id}:${r.id}`;
+                      return (
+                        <span
+                          key={r.id}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E0] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111827]"
+                          style={{
+                            borderColor: `${r.color}40`,
+                            backgroundColor: `${r.color}12`,
+                          }}
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: r.color }}
+                          />
+                          <span>{r.name}</span>
+                          {canAssignRoles && !isProtectedOwner ? (
+                            <button
+                              type="button"
+                              disabled={isRemoving}
+                              onClick={() => void toggleMemberRole(member, r.id)}
+                              aria-label={`Remove ${r.name} from ${member.fullName}`}
+                              className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-[#52525B] transition-colors hover:bg-black/10 hover:text-[#111827] disabled:opacity-40"
+                            >
+                              {isRemoving ? (
+                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              ) : (
+                                <X className="h-2.5 w-2.5" />
+                              )}
+                            </button>
+                          ) : null}
+                        </span>
+                      );
+                    })}
+
+                    <div data-role-popover={isPopoverOpen ? 'true' : undefined}>
+                      <button
+                        type="button"
+                        disabled={!canAssignRoles}
+                        onClick={() =>
+                          setOpenPopoverMemberId(isPopoverOpen ? null : member.id)
+                        }
+                        className={cn(
+                          'inline-flex h-7 items-center gap-1 rounded-full border border-dashed px-2.5 text-[11px] font-medium transition-colors',
+                          canAssignRoles
+                            ? 'border-[#18181B]/40 bg-white text-[#111827] hover:border-[#18181B] hover:bg-[#F4F4F1]'
+                            : 'cursor-not-allowed border-[#E5E5E0] bg-[#F7F7F5] text-[#A1A1AA]',
+                        )}
+                      >
+                        <Plus className="h-3 w-3" />
+                        Assign Role
+                      </button>
+
+                      {isPopoverOpen && canAssignRoles ? (
+                        <div className="absolute left-0 top-full z-30 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[#E5E5E0] bg-white p-1.5 shadow-lg md:left-auto md:right-0">
+                          <div className="flex items-center justify-between border-b border-[#E5E5E0] px-2 pb-1.5 pt-1">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#52525B]">
+                              Toggle Roles
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setOpenPopoverMemberId(null)}
+                              className="rounded p-0.5 text-[#71717A] hover:bg-[#F4F4F1] hover:text-[#111827]"
+                              aria-label="Close role menu"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div className="max-h-60 space-y-0.5 overflow-y-auto py-1">
+                            {assignableRoles.length === 0 ? (
+                              <p className="px-2 py-2 text-xs text-[#71717A]">
+                                No assignable roles yet.
+                              </p>
+                            ) : (
+                              assignableRoles.map((role) => {
+                                const checked = member.roles.some((mr) => mr.id === role.id);
+                                const isBusy = assigningKey === `${member.id}:${role.id}`;
+                                return (
+                                  <button
+                                    key={role.id}
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void toggleMemberRole(member, role.id)}
+                                    className="flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-2 text-left text-xs transition-colors hover:bg-[#F4F4F1] disabled:opacity-60"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                      <span
+                                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                        style={{ backgroundColor: role.color }}
+                                      />
+                                      <span className="truncate font-medium text-[#111827]">
+                                        {role.name}
+                                      </span>
+                                    </span>
+                                    {isBusy ? (
+                                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#52525B]" />
+                                    ) : (
+                                      <span
+                                        className={cn(
+                                          'flex h-4 w-4 shrink-0 items-center justify-center rounded border',
+                                          checked
+                                            ? 'border-[#059669] bg-[#059669] text-white'
+                                            : 'border-[#D4D4CE] bg-white',
+                                        )}
+                                      >
+                                        {checked ? <Check className="h-3 w-3" /> : null}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E5E0] pt-2.5 text-xs">
+                    <span className="tabular-nums text-[#52525B]">
+                      {member.allowOverrides.length} allow / {member.denyOverrides.length} deny
+                    </span>
+                    {canManageMembers ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={!isOwner}
+                        onClick={() => openOverrides(member)}
+                      >
+                        Overrides
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-x-auto overflow-y-visible md:block">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
@@ -906,7 +1117,10 @@ export function RolesPage() {
                             );
                           })}
 
-                          <div className="relative" ref={isPopoverOpen ? popoverRef : null}>
+                          <div
+                            className="relative"
+                            data-role-popover={isPopoverOpen ? 'true' : undefined}
+                          >
                             <button
                               type="button"
                               disabled={!canAssignRoles}
@@ -925,7 +1139,7 @@ export function RolesPage() {
                             </button>
 
                             {isPopoverOpen && canAssignRoles ? (
-                              <div className="absolute left-0 top-full z-30 mt-1.5 w-60 rounded-[10px] border border-[#E5E5E0] bg-white p-1.5 shadow-lg">
+                              <div className="absolute left-0 top-full z-30 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[#E5E5E0] bg-white p-1.5 shadow-lg md:left-auto md:right-0">
                                 <div className="flex items-center justify-between border-b border-[#E5E5E0] px-2 pb-1.5 pt-1">
                                   <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#52525B]">
                                     Toggle Roles
@@ -1175,25 +1389,27 @@ export function RolesPage() {
                   return (
                     <div
                       key={perm.key}
-                      className="flex items-center justify-between gap-3 px-3 py-2"
+                      className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                     >
                       <span className="text-xs font-medium text-[#111827]">{perm.label}</span>
-                      <TriStateControl
-                        label={perm.label}
-                        value={state}
-                        onChange={(next) => {
-                          setOverrideAllow((prev) =>
-                            next === 'allow'
-                              ? [...prev.filter((p) => p !== perm.key), perm.key]
-                              : prev.filter((p) => p !== perm.key),
-                          );
-                          setOverrideDeny((prev) =>
-                            next === 'deny'
-                              ? [...prev.filter((p) => p !== perm.key), perm.key]
-                              : prev.filter((p) => p !== perm.key),
-                          );
-                        }}
-                      />
+                      <div className="shrink-0 self-start sm:self-center">
+                        <TriStateControl
+                          label={perm.label}
+                          value={state}
+                          onChange={(next) => {
+                            setOverrideAllow((prev) =>
+                              next === 'allow'
+                                ? [...prev.filter((p) => p !== perm.key), perm.key]
+                                : prev.filter((p) => p !== perm.key),
+                            );
+                            setOverrideDeny((prev) =>
+                              next === 'deny'
+                                ? [...prev.filter((p) => p !== perm.key), perm.key]
+                                : prev.filter((p) => p !== perm.key),
+                            );
+                          }}
+                        />
+                      </div>
                     </div>
                   );
                 })}

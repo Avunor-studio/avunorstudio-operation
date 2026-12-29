@@ -243,83 +243,158 @@ export function ExpensesPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
-                  <th className="px-5 py-2.5">Date</th>
-                  <th className="px-5 py-2.5">Description</th>
-                  <th className="px-5 py-2.5">Category</th>
-                  <th className="px-5 py-2.5">Project</th>
-                  <th className="px-5 py-2.5">Receipt</th>
-                  <th className="px-5 py-2.5 text-right">Amount</th>
-                  <th className="px-5 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E5E0]">
-                {expenses.map((exp) => (
-                  <tr key={exp.id} className="hover:bg-[#FAFAF8]">
-                    <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
-                      {formatDate(exp.expenseDate)}
-                    </td>
-                    <td className="px-5 py-3">
-                      <p className="font-medium text-[#111827]">{exp.description}</p>
+          <>
+            {/* Mobile Card List */}
+            <div className="divide-y divide-[#E5E5E0] md:hidden">
+              {expenses.map((exp) => (
+                <article key={exp.id} className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold text-[#111827]">
+                        {exp.description}
+                      </p>
                       {exp.vendor ? (
-                        <p className="text-xs text-[#52525B]">{exp.vendor}</p>
+                        <p className="mt-0.5 break-words text-xs text-[#52525B]">{exp.vendor}</p>
                       ) : null}
-                    </td>
-                    <td className="px-5 py-3">
-                      <Badge>{exp.category}</Badge>
-                    </td>
-                    <td className="px-5 py-3 text-xs text-[#52525B]">
-                      {exp.projectName ?? 'General'}
-                    </td>
-                    <td className="px-5 py-3">
+                    </div>
+                    <p className="shrink-0 text-sm font-semibold tabular-nums text-[#111827]">
+                      {formatPaise(exp.amountPaise, exp.currency)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge>{exp.category}</Badge>
+                    {exp.isReimbursable ? <Badge tone="amber">Reimbursable</Badge> : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#52525B]">
+                    <span>{exp.projectName ?? 'General'}</span>
+                    <span aria-hidden="true" className="text-[#D4D4CE]">·</span>
+                    <span className="tabular-nums">{formatDate(exp.expenseDate)}</span>
+                  </div>
+
+                  {exp.receiptR2Key || canManage ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {exp.receiptR2Key ? (
                         <Button
                           variant="secondary"
                           size="sm"
+                          className="h-9 px-3"
                           onClick={() => void handleReceiptDownload(exp)}
                         >
-                          <Download className="h-3 w-3" />
-                          Receipt
+                          <Download className="h-3.5 w-3.5" />
+                          Download Receipt
                         </Button>
                       ) : canManage ? (
                         <Button
-                          variant="ghost"
+                          variant="secondary"
                           size="sm"
+                          className="h-9 px-3"
                           onClick={() => {
                             setUploadTargetId(exp.id);
                             uploadInputRef.current?.click();
                           }}
                         >
-                          <Upload className="h-3 w-3" />
-                          Upload
+                          <Upload className="h-3.5 w-3.5" />
+                          Upload Receipt
                         </Button>
-                      ) : (
-                        <span className="text-xs text-[#A1A1AA]">—</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3 text-right font-medium tabular-nums text-[#111827]">
-                      {formatPaise(exp.amountPaise, exp.currency)}
-                    </td>
-                    <td className="px-5 py-3 text-right">
+                      ) : null}
                       {canManage ? (
                         <Button
                           variant="ghost"
                           size="sm"
                           onClick={() => void handleDelete(exp)}
-                          className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                          className="h-9 px-3 text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
+                          Delete
                         </Button>
                       ) : null}
-                    </td>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+
+            {/* Desktop & Tablet Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E5E5E0] bg-[#FAFAF8] text-[11px] font-medium uppercase tracking-[0.05em] text-[#52525B]">
+                    <th className="px-5 py-2.5">Date</th>
+                    <th className="px-5 py-2.5">Description</th>
+                    <th className="px-5 py-2.5">Category</th>
+                    <th className="px-5 py-2.5">Project</th>
+                    <th className="px-5 py-2.5">Receipt</th>
+                    <th className="px-5 py-2.5 text-right">Amount</th>
+                    <th className="px-5 py-2.5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#E5E5E0]">
+                  {expenses.map((exp) => (
+                    <tr key={exp.id} className="hover:bg-[#FAFAF8]">
+                      <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
+                        {formatDate(exp.expenseDate)}
+                      </td>
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-[#111827]">{exp.description}</p>
+                        {exp.vendor ? (
+                          <p className="text-xs text-[#52525B]">{exp.vendor}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-5 py-3">
+                        <Badge>{exp.category}</Badge>
+                      </td>
+                      <td className="px-5 py-3 text-xs text-[#52525B]">
+                        {exp.projectName ?? 'General'}
+                      </td>
+                      <td className="px-5 py-3">
+                        {exp.receiptR2Key ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleReceiptDownload(exp)}
+                          >
+                            <Download className="h-3 w-3" />
+                            Receipt
+                          </Button>
+                        ) : canManage ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setUploadTargetId(exp.id);
+                              uploadInputRef.current?.click();
+                            }}
+                          >
+                            <Upload className="h-3 w-3" />
+                            Upload
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-[#A1A1AA]">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium tabular-nums text-[#111827]">
+                        {formatPaise(exp.amountPaise, exp.currency)}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        {canManage ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleDelete(exp)}
+                            className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

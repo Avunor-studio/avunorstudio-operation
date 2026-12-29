@@ -22,12 +22,13 @@ import { cn } from './Ui';
 interface NavItem {
   to: string;
   label: string;
+  shortLabel?: string;
   icon: React.ComponentType<{ className?: string }>;
   anyOf?: readonly PermissionKey[];
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
   { to: '/clients', label: 'Clients', icon: Users, anyOf: ['clients.view'] },
   {
     to: '/projects',
@@ -38,6 +39,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   {
     to: '/documents',
     label: 'Quotes & Invoices',
+    shortLabel: 'Invoices',
     icon: FileText,
     anyOf: ['quotes.view', 'invoices.view'],
   },
@@ -47,6 +49,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   {
     to: '/roles',
     label: 'Roles & Access',
+    shortLabel: 'Roles',
     icon: Shield,
     anyOf: ['roles.manage', 'members.manage'],
   },
@@ -91,6 +94,15 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [location.pathname]);
 
   useEffect(() => {
+    if (!sidebarOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [sidebarOpen]);
+
+  useEffect(() => {
     if (!canUseAgent) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -103,6 +115,8 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [canUseAgent]);
 
   const visibleNav = NAV_ITEMS.filter((item) => !item.anyOf || canAny(item.anyOf));
+  const showMoreNav = visibleNav.length > 5;
+  const quickNavItems = showMoreNav ? visibleNav.slice(0, 4) : visibleNav;
   const roleBadges = me?.member.roles
     ? [...me.member.roles].sort((a, b) => b.position - a.position)
     : [];
@@ -137,7 +151,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => setSidebarOpen(false)}
-          className="rounded-md p-1 text-[#52525B] hover:bg-[#F4F4F1] lg:hidden"
+          className="flex h-10 w-10 items-center justify-center rounded-md text-[#52525B] hover:bg-[#F4F4F1] lg:hidden"
           aria-label="Close navigation"
         >
           <X className="h-4 w-4" />
@@ -206,23 +220,40 @@ export function Layout({ children }: { children: ReactNode }) {
             onClick={() => setSidebarOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 h-full w-[256px] border-r border-[#E5E5E0] shadow-xl">
+          <aside className="relative z-10 h-[100dvh] w-[min(280px,85vw)] border-r border-[#E5E5E0] shadow-xl">
             {sidebarContent}
           </aside>
         </div>
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E5E5E0] bg-white/95 px-4 backdrop-blur sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-[#E5E5E0] bg-white/95 px-3.5 backdrop-blur sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="rounded-md p-1.5 text-[#3F3F46] hover:bg-[#F4F4F1] lg:hidden"
+              className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-[#3F3F46] hover:bg-[#F4F4F1] lg:hidden"
               aria-label="Open navigation"
             >
-              <Menu className="h-4 w-4" />
+              <Menu className="h-5 w-5" />
             </button>
+            <div className="flex min-w-0 items-center gap-2 sm:hidden">
+              {!logoFailed ? (
+                <img
+                  src={logoVersion ? `/api/public/logo?v=${logoVersion}` : '/api/public/logo'}
+                  alt="Avunor Studio logo"
+                  onError={() => setLogoFailed(true)}
+                  className="h-6 w-auto max-w-[64px] rounded-[4px] object-contain"
+                />
+              ) : (
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] bg-[#18181B] text-[11px] font-semibold text-white">
+                  A
+                </div>
+              )}
+              <span className="studio-heading truncate text-sm font-semibold text-[#111827]">
+                Avunor
+              </span>
+            </div>
             <div className="hidden min-w-0 items-center gap-2 sm:flex">
               <span className="truncate text-sm font-medium text-[#111827]">
                 {me?.member.fullName ?? 'Loading…'}
@@ -242,9 +273,9 @@ export function Layout({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {me?.devBypass ? (
-              <div className="flex items-center gap-1.5 rounded-[7px] border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded-[7px] border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-1 sm:px-2">
                 <span className="hidden text-[10px] font-semibold uppercase tracking-[0.06em] text-[#92400E] md:inline">
                   Dev Role
                 </span>
@@ -252,7 +283,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   aria-label="Switch dev role"
                   value={devRole ?? roleBadges[0]?.name ?? 'Owner'}
                   onChange={(e) => setDevRole(e.target.value)}
-                  className="h-6 rounded border border-[#FCD34D] bg-white px-1.5 text-xs font-medium text-[#111827] focus:outline-none"
+                  className="h-7 max-w-[100px] rounded border border-[#FCD34D] bg-white px-1 text-xs font-medium text-[#111827] focus:outline-none sm:h-6 sm:max-w-none sm:px-1.5"
                 >
                   {availableDevRoles.map((roleName) => (
                     <option key={roleName} value={roleName}>
@@ -267,10 +298,12 @@ export function Layout({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => setAgentOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#E5E5E0] bg-[#18181B] px-3 text-xs font-medium text-white transition-colors hover:bg-[#27272A]"
+                aria-label="Open AI Ops Agent"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[7px] border border-[#E5E5E0] bg-[#18181B] px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#27272A] sm:h-8 sm:px-3"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>AI Ops Agent</span>
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">AI</span>
+                <span className="hidden sm:inline">AI Ops Agent</span>
                 <kbd className="ml-1 hidden rounded border border-white/20 px-1 py-0.5 font-mono text-[10px] text-white/80 sm:inline">
                   ⌘K
                 </kbd>
@@ -279,10 +312,71 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full max-w-[1320px] flex-1 px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:pb-8">
           {children}
         </main>
       </div>
+
+      {/* Mobile Bottom Quick-Nav Bar */}
+      <nav
+        aria-label="Quick navigation"
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E5E0] bg-white/95 backdrop-blur lg:hidden"
+      >
+        <div
+          className={cn(
+            'grid pt-1',
+            quickNavItems.length + (showMoreNav ? 1 : 0) === 5 && 'grid-cols-5',
+            quickNavItems.length + (showMoreNav ? 1 : 0) === 4 && 'grid-cols-4',
+            quickNavItems.length + (showMoreNav ? 1 : 0) === 3 && 'grid-cols-3',
+            quickNavItems.length + (showMoreNav ? 1 : 0) === 2 && 'grid-cols-2',
+            quickNavItems.length + (showMoreNav ? 1 : 0) === 1 && 'grid-cols-1',
+          )}
+        >
+          {quickNavItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                className={({ isActive }) =>
+                  cn(
+                    'flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 py-1 text-[10px] font-medium transition-colors',
+                    isActive ? 'text-[#111827]' : 'text-[#71717A] hover:text-[#111827]',
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <span
+                      className={cn(
+                        'flex h-6 w-10 items-center justify-center rounded-full transition-colors',
+                        isActive ? 'bg-[#18181B] text-white' : 'bg-transparent',
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                    </span>
+                    <span className="max-w-full truncate">{item.shortLabel ?? item.label}</span>
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
+          {showMoreNav ? (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open more navigation items"
+              className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 py-1 text-[10px] font-medium text-[#71717A] transition-colors hover:text-[#111827]"
+            >
+              <span className="flex h-6 w-10 items-center justify-center rounded-full">
+                <Menu className="h-4 w-4 shrink-0" />
+              </span>
+              <span className="truncate">More</span>
+            </button>
+          ) : null}
+        </div>
+      </nav>
 
       {canUseAgent ? <AgentDrawer open={agentOpen} onClose={() => setAgentOpen(false)} /> : null}
     </div>

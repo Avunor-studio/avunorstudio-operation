@@ -140,7 +140,12 @@ export function AgentDrawer({
 
   useEffect(() => {
     if (open) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
       void loadThreads();
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
     } else {
       abortRef.current?.abort();
     }
@@ -349,12 +354,12 @@ export function AgentDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="AI Operations Assistant"
-        className="relative z-10 flex h-full w-full max-w-[460px] flex-col border-l border-[#E5E5E0] bg-white shadow-2xl"
+        className="relative z-10 flex h-[100dvh] w-full flex-col border-l border-[#E5E5E0] bg-white shadow-2xl sm:max-w-[460px]"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[#E5E5E0] px-4 py-3.5">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E5E5E0] px-3.5 py-3 sm:px-4 sm:py-3.5">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#111827]" />
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-[#111827]" />
               <h2 className="studio-heading text-sm font-semibold text-[#111827]">
                 AI Ops Assistant
               </h2>
@@ -377,20 +382,20 @@ export function AgentDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-[#52525B] hover:bg-[#F4F4F1] hover:text-[#111827]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[#52525B] hover:bg-[#F4F4F1] hover:text-[#111827] sm:h-7 sm:w-7"
             aria-label="Close AI assistant"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 border-b border-[#E5E5E0] bg-[#FAFAF8] px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#E5E5E0] bg-[#FAFAF8] px-3.5 py-2 sm:px-4">
           <select
             aria-label="Select conversation thread"
             value={activeThreadId ?? ''}
             onChange={(e) => setActiveThreadId(e.target.value || null)}
             disabled={loadingThreads}
-            className="h-8 min-w-0 flex-1 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs text-[#111827] focus:border-[#18181B] focus:outline-none"
+            className="h-9 min-w-[160px] flex-1 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-base text-[#111827] focus:border-[#18181B] focus:outline-none sm:h-8 sm:text-xs"
           >
             {threads.length === 0 ? (
               <option value="">No conversations yet</option>
@@ -401,13 +406,13 @@ export function AgentDrawer({
               </option>
             ))}
           </select>
-          <Button variant="secondary" size="sm" onClick={() => void handleNewThread()}>
+          <Button variant="secondary" size="sm" onClick={() => void handleNewThread()} className="shrink-0">
             <Plus className="h-3.5 w-3.5" />
             New chat
           </Button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-4 sm:px-4">
           {error ? (
             <div className="rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
               {error}
@@ -511,22 +516,22 @@ export function AgentDrawer({
                 key={approval.id}
                 className="rounded-[10px] border border-[#FDE68A] bg-[#FFFBEB] p-3.5"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[#92400E]">
-                    <ShieldAlert className="h-3.5 w-3.5" />
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                     Approval Required
                   </div>
                   <StatusPill status={approval.status} />
                 </div>
-                <p className="mt-1.5 text-xs font-medium text-[#111827]">{approval.summary}</p>
-                <p className="mt-1 font-mono text-[10px] text-[#52525B]">
+                <p className="mt-1.5 break-words text-xs font-medium text-[#111827]">{approval.summary}</p>
+                <p className="mt-1 break-all font-mono text-[10px] text-[#52525B]">
                   Tool: {approval.toolName}
                 </p>
-                <pre className="mt-2 max-h-36 overflow-auto rounded-[6px] border border-[#E5E5E0] bg-white p-2 font-mono text-[10px] text-[#27272A]">
+                <pre className="mt-2 max-h-36 overflow-x-auto overflow-y-auto whitespace-pre-wrap break-words rounded-[6px] border border-[#E5E5E0] bg-white p-2 font-mono text-[10px] text-[#27272A]">
                   {JSON.stringify(approval.argsJson, null, 2)}
                 </pre>
                 {approval.errorMessage ? (
-                  <p className="mt-2 text-xs text-[#DC2626]">{approval.errorMessage}</p>
+                  <p className="mt-2 break-words text-xs text-[#DC2626]">{approval.errorMessage}</p>
                 ) : null}
                 {isPending ? (
                   <div className="mt-3 space-y-2">
@@ -535,7 +540,7 @@ export function AgentDrawer({
                         Your role lacks <code className="font-mono">agent.approve_writes</code> — ask an Owner or Admin to approve.
                       </p>
                     ) : null}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="success"
                         size="sm"
@@ -569,7 +574,7 @@ export function AgentDrawer({
             e.preventDefault();
             void handleSend();
           }}
-          className="border-t border-[#E5E5E0] bg-[#FAFAF8] p-3"
+          className="pb-safe border-t border-[#E5E5E0] bg-[#FAFAF8] p-3 sm:pb-3"
         >
           <div className="flex items-end gap-2">
             <textarea
@@ -584,13 +589,13 @@ export function AgentDrawer({
               rows={2}
               placeholder="Ask about invoices, renewals, projects…"
               disabled={streaming}
-              className="flex-1 resize-none rounded-[8px] border border-[#D4D4CE] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#A1A1AA] focus:border-[#18181B] focus:outline-none disabled:bg-[#F4F4F1]"
+              className="flex-1 resize-none rounded-[8px] border border-[#D4D4CE] bg-white px-3 py-2 text-base text-[#111827] placeholder:text-[#A1A1AA] focus:border-[#18181B] focus:outline-none disabled:bg-[#F4F4F1] sm:text-sm"
             />
             <Button
               type="submit"
               size="md"
               disabled={streaming || !prompt.trim()}
-              className="h-9 px-3"
+              className="h-10 w-10 shrink-0 p-0 sm:h-9 sm:w-auto sm:px-3"
               aria-label="Send message"
             >
               {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
