@@ -66,7 +66,23 @@ export function Layout({ children }: { children: ReactNode }) {
   const { me, can, canAny, devRole, setDevRole } = usePermissions();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [logoVersion, setLogoVersion] = useState<number>(0);
+  const [logoFailed, setLogoFailed] = useState(false);
   const location = useLocation();
+
+  useEffect(() => {
+    const onLogoUpdated = (event: Event) => {
+      const custom = event as CustomEvent<{ removed?: boolean }>;
+      if (custom.detail?.removed) {
+        setLogoFailed(true);
+      } else {
+        setLogoFailed(false);
+        setLogoVersion(Date.now());
+      }
+    };
+    window.addEventListener('avunor-logo-updated', onLogoUpdated);
+    return () => window.removeEventListener('avunor-logo-updated', onLogoUpdated);
+  }, []);
 
   const canUseAgent = can('agent.use');
 
@@ -99,9 +115,18 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className="flex h-full flex-col bg-white">
       <div className="flex h-14 items-center justify-between border-b border-[#E5E5E0] px-4">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#18181B] text-xs font-semibold text-white">
-            A
-          </div>
+          {!logoFailed ? (
+            <img
+              src={logoVersion ? `/api/public/logo?v=${logoVersion}` : '/api/public/logo'}
+              alt="Avunor Studio logo"
+              onError={() => setLogoFailed(true)}
+              className="h-7 w-auto max-w-[84px] rounded-[5px] object-contain"
+            />
+          ) : (
+            <div className="flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#18181B] text-xs font-semibold text-white">
+              A
+            </div>
+          )}
           <div className="leading-tight">
             <p className="studio-heading text-sm font-semibold text-[#111827]">Avunor Studio</p>
             <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#71717A]">

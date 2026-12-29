@@ -132,13 +132,14 @@ export async function downloadBlob(path: string, filename: string, skipAuth = fa
 
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
+  const safeFilename = filename.replace(/[^A-Za-z0-9._-]/g, '-');
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = filename;
+  anchor.download = safeFilename;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export type AgentSSEEvent =

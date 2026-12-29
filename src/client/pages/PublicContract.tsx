@@ -11,6 +11,7 @@ export function PublicContractPage() {
   const [contract, setContract] = useState<PublicContractDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [logoVisible, setLogoVisible] = useState(true);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -57,7 +58,7 @@ export function PublicContractPage() {
   const handleDownloadPdf = async () => {
     if (!token || !contract) return;
     await downloadBlob(
-      `/api/public/contract/${encodeURIComponent(token)}/pdf`,
+      `/api/public/contract/${encodeURIComponent(token)}/pdf?download=1`,
       `${contract.contractNumber}.pdf`,
       true,
     );
@@ -118,6 +119,14 @@ export function PublicContractPage() {
 
         <article className="overflow-hidden rounded-[12px] border border-[#E5E5E0] bg-white">
           <header className="border-b border-[#E5E5E0] p-6 sm:p-8">
+            {logoVisible ? (
+              <img
+                src="/api/public/logo"
+                alt={`${contract.studio.studioName} logo`}
+                onError={() => setLogoVisible(false)}
+                className="mb-3 h-10 w-auto max-w-[160px] object-contain"
+              />
+            ) : null}
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
               {contract.studio.studioName} · Client Agreement
             </p>

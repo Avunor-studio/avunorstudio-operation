@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import type {
   ClientDTO,
   ContractDTO,
@@ -195,6 +195,68 @@ function applyPageFooters(
   });
 }
 
+export interface PdfLogoAsset {
+  bytes: Uint8Array;
+  contentType: string;
+}
+
+export async function loadStudioLogo(
+  env: Env,
+  logoR2Key: string | null | undefined,
+): Promise<PdfLogoAsset | null> {
+  if (!logoR2Key || !env.STUDIO_FILES) return null;
+  try {
+    const obj = await env.STUDIO_FILES.get(logoR2Key);
+    if (!obj) return null;
+    const rawContentType = obj.httpMetadata?.contentType?.toLowerCase();
+    let contentType = '';
+    if (rawContentType === 'image/png' || rawContentType === 'image/jpeg' || rawContentType === 'image/jpg') {
+      contentType = rawContentType === 'image/jpg' ? 'image/jpeg' : rawContentType;
+    } else if (/\.jpe?g$/i.test(logoR2Key)) {
+      contentType = 'image/jpeg';
+    } else if (/\.png$/i.test(logoR2Key)) {
+      contentType = 'image/png';
+    } else {
+      return null;
+    }
+    const buffer = await obj.arrayBuffer();
+    if (buffer.byteLength === 0) return null;
+    return {
+      bytes: new Uint8Array(buffer),
+      contentType,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function embedScaledLogo(
+  pdfDoc: PDFDocument,
+  logo: PdfLogoAsset | null | undefined,
+  maxWidth = 120,
+  maxHeight = 42,
+): Promise<{ image: PDFImage; width: number; height: number } | null> {
+  if (!logo || logo.bytes.byteLength === 0) return null;
+  try {
+    const ct = logo.contentType.toLowerCase();
+    const image =
+      ct === 'image/png'
+        ? await pdfDoc.embedPng(logo.bytes)
+        : ct === 'image/jpeg' || ct === 'image/jpg'
+          ? await pdfDoc.embedJpg(logo.bytes)
+          : null;
+    if (!image) return null;
+    const scale = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
+    return {
+      image,
+      width: image.width * scale,
+      height: image.height * scale,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Renders an editorial A4 Tax Invoice or Quotation PDF with optional
  * scannable vector UPI QR code (pure Workers compatible via `pdf-lib`).
@@ -205,10 +267,12 @@ export async function renderDocumentPdf(
   payments: PaymentDTO[],
   studio: StudioSettingsDTO,
   client: ClientDTO,
+  logo?: PdfLogoAsset | null,
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const embeddedLogo = await embedScaledLogo(pdfDoc, logo, 120, 42);
 
   const currency: CurrencyCode = doc.currency || 'INR';
   const money = (paise: number) => formatPdfCurrency(paise, currency);
@@ -226,12 +290,23 @@ export async function renderDocumentPdf(
   // Top Header: Studio Info (left) vs Document Metadata (right)
   const docLabel = doc.type === 'invoice' ? 'TAX INVOICE' : 'QUOTATION';
   const studioTitle = safeLine(studio.studioName || 'Avunor Studio');
-  page.drawText(studioTitle, { x: MARGIN_X, y: y - 4, size: 19, font: fontBold, color: COLOR_INK });
+  let titleY = y - 4;
+  if (embeddedLogo) {
+    const logoTop = y + 10;
+    page.drawImage(embeddedLogo.image, {
+      x: MARGIN_X,
+      y: logoTop - embeddedLogo.height,
+      width: embeddedLogo.width,
+      height: embeddedLogo.height,
+    });
+    titleY = logoTop - embeddedLogo.height - 19;
+  }
+  page.drawText(studioTitle, { x: MARGIN_X, y: titleY, size: 19, font: fontBold, color: COLOR_INK });
 
   drawRightText(page, docLabel, A4_WIDTH - MARGIN_X, y - 2, fontBold, 14, COLOR_INK);
   drawRightText(page, doc.docNumber, A4_WIDTH - MARGIN_X, y - 19, fontRegular, 10.5, COLOR_SOFT);
 
-  let leftY = y - 23;
+  let leftY = titleY - 19;
   const studioLines: string[] = [];
   if (studio.legalName && studio.legalName !== studio.studioName) studioLines.push(studio.legalName);
   if (studio.address) studioLines.push(...wrapText(studio.address, fontRegular, 8.5, 250));
@@ -579,10 +654,12 @@ export async function renderContractPdf(
   contract: ContractDTO,
   studio: StudioSettingsDTO,
   client: ClientDTO,
+  logo?: PdfLogoAsset | null,
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const embeddedLogo = await embedScaledLogo(pdfDoc, logo, 120, 42);
 
   const currency: CurrencyCode = contract.currency || 'INR';
   const studioTitle = safeLine(studio.studioName || 'Avunor Studio');
@@ -598,10 +675,21 @@ export async function renderContractPdf(
   };
 
   // Header
-  page.drawText(studioTitle, { x: MARGIN_X, y: y - 4, size: 17, font: fontBold, color: COLOR_INK });
+  let contractTitleY = y - 4;
+  if (embeddedLogo) {
+    const logoTop = y + 10;
+    page.drawImage(embeddedLogo.image, {
+      x: MARGIN_X,
+      y: logoTop - embeddedLogo.height,
+      width: embeddedLogo.width,
+      height: embeddedLogo.height,
+    });
+    contractTitleY = logoTop - embeddedLogo.height - 17;
+  }
+  page.drawText(studioTitle, { x: MARGIN_X, y: contractTitleY, size: 17, font: fontBold, color: COLOR_INK });
   drawRightText(page, 'SERVICE AGREEMENT', A4_WIDTH - MARGIN_X, y - 2, fontBold, 11, COLOR_MUTED);
   drawRightText(page, contract.contractNumber, A4_WIDTH - MARGIN_X, y - 17, fontRegular, 9.5, COLOR_SOFT);
-  y -= 28;
+  y = Math.min(contractTitleY - 12, y - 28);
 
   page.drawLine({
     start: { x: MARGIN_X, y },

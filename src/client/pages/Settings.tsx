@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, CheckCircle2, Cloud, Save, Unlink } from 'lucide-react';
+import { Bell, CheckCircle2, Cloud, Image as ImageIcon, Loader2, Save, Trash2, Unlink, Upload } from 'lucide-react';
 import type { StudioSettingsDTO } from '../../shared/types';
 import { usePermissions } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -59,6 +59,14 @@ export function SettingsPage() {
   const [testAlertResult, setTestAlertResult] = useState<TestAlertResult | null>(null);
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
 
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
+  const [logoCacheBust, setLogoCacheBust] = useState<number>(Date.now());
+  const [logoMissing, setLogoMissing] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [removingLogo, setRemovingLogo] = useState(false);
+  const [logoNotice, setLogoNotice] = useState<string | null>(null);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const outcome = params.get('google') ?? params.get('oauth');
@@ -98,6 +106,7 @@ export function SettingsPage() {
       ]);
       const data = 'settings' in sRes ? sRes.settings : sRes;
       setSettings(data);
+      setLogoMissing(!data.logoR2Key);
       setRenewalDaysInput((data.renewalAlertDays ?? [30, 14, 7, 1]).join(', '));
       setInvoiceDaysInput((data.invoiceReminderDays ?? [7, 3, 1]).join(', '));
       setOauthStatus(oRes);
@@ -139,32 +148,32 @@ export function SettingsPage() {
         method: 'PATCH',
         body: JSON.stringify({
           studioName: settings.studioName,
-          legalName: settings.legalName,
-          email: settings.email,
-          phone: settings.phone,
-          website: settings.website,
-          address: settings.address,
-          gstin: settings.gstin,
-          pan: settings.pan,
-          stateCode: settings.stateCode,
+          legalName: settings.legalName?.trim() || null,
+          email: settings.email?.trim() || null,
+          phone: settings.phone?.trim() || null,
+          website: settings.website?.trim() || null,
+          address: settings.address?.trim() || null,
+          gstin: settings.gstin?.trim().toUpperCase() || null,
+          pan: settings.pan?.trim().toUpperCase() || null,
+          stateCode: settings.stateCode?.trim() || null,
           defaultCurrency: settings.defaultCurrency,
           defaultTaxRateBps: settings.defaultTaxRateBps,
           invoicePrefix: settings.invoicePrefix,
           quotePrefix: settings.quotePrefix,
           contractPrefix: settings.contractPrefix,
-          defaultPaymentTerms: settings.defaultPaymentTerms,
-          defaultNotes: settings.defaultNotes,
-          bankAccountName: settings.bankAccountName,
-          bankName: settings.bankName,
-          bankAccountNumber: settings.bankAccountNumber,
-          bankIfsc: settings.bankIfsc,
-          upiId: settings.upiId,
+          defaultPaymentTerms: settings.defaultPaymentTerms?.trim() || null,
+          defaultNotes: settings.defaultNotes?.trim() || null,
+          bankAccountName: settings.bankAccountName?.trim() || null,
+          bankName: settings.bankName?.trim() || null,
+          bankAccountNumber: settings.bankAccountNumber?.trim() || null,
+          bankIfsc: settings.bankIfsc?.trim().toUpperCase() || null,
+          upiId: settings.upiId?.trim() || null,
           renewalAlertDays: parseDays(renewalDaysInput),
           invoiceReminderDays: parseDays(invoiceDaysInput),
           whatsappAlertsEnabled: settings.whatsappAlertsEnabled,
           emailAlertsEnabled: settings.emailAlertsEnabled,
-          whatsappRecipient: settings.whatsappRecipient,
-          alertEmailRecipient: settings.alertEmailRecipient,
+          whatsappRecipient: settings.whatsappRecipient?.trim() || null,
+          alertEmailRecipient: settings.alertEmailRecipient?.trim() || null,
         }),
       });
       setSavedNotice('Settings saved.');
@@ -174,6 +183,89 @@ export function SettingsPage() {
       setError(err instanceof Error ? err.message : 'Unable to save settings.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSelectLogoFile = (file: File | null) => {
+    if (logoPreviewUrl) {
+      URL.revokeObjectURL(logoPreviewUrl);
+      setLogoPreviewUrl(null);
+    }
+    if (!file) {
+      setLogoFile(null);
+      return;
+    }
+    if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
+      setError('Please choose a PNG or JPEG image for the studio logo.');
+      setLogoFile(null);
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Logo file must be 2 MB or smaller.');
+      setLogoFile(null);
+      return;
+    }
+    setError(null);
+    setLogoFile(file);
+    setLogoPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleUploadLogo = async () => {
+    if (!logoFile) return;
+    setUploadingLogo(true);
+    setError(null);
+    setLogoNotice(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', logoFile);
+      const res = await apiFetch<{ logoR2Key: string; logoUrl: string }>(
+        '/api/v1/settings/logo',
+        {
+          method: 'POST',
+          body: formData,
+        },
+      );
+      if (logoPreviewUrl) {
+        URL.revokeObjectURL(logoPreviewUrl);
+        setLogoPreviewUrl(null);
+      }
+      setLogoFile(null);
+      setLogoMissing(false);
+      setLogoCacheBust(Date.now());
+      updateField('logoR2Key', res.logoR2Key);
+      setLogoNotice('Logo uploaded. All invoices, quotes, and contracts will now include it.');
+      window.dispatchEvent(new CustomEvent('avunor-logo-updated', { detail: { removed: false } }));
+      window.setTimeout(() => setLogoNotice(null), 4000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload studio logo.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    if (!window.confirm('Remove the studio logo from invoices, quotes, contracts, and the sidebar?')) {
+      return;
+    }
+    setRemovingLogo(true);
+    setError(null);
+    setLogoNotice(null);
+    try {
+      await apiFetch('/api/v1/settings/logo', { method: 'DELETE' });
+      if (logoPreviewUrl) {
+        URL.revokeObjectURL(logoPreviewUrl);
+        setLogoPreviewUrl(null);
+      }
+      setLogoFile(null);
+      setLogoMissing(true);
+      updateField('logoR2Key', null);
+      setLogoNotice('Studio logo removed.');
+      window.dispatchEvent(new CustomEvent('avunor-logo-updated', { detail: { removed: true } }));
+      window.setTimeout(() => setLogoNotice(null), 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove studio logo.');
+    } finally {
+      setRemovingLogo(false);
     }
   };
 
@@ -278,82 +370,186 @@ export function SettingsPage() {
       ) : null}
 
       {!loading && settings && tab === 'studio' ? (
-        <Card className="max-w-3xl space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input
-              label="Studio Name"
-              value={settings.studioName}
-              onChange={(e) => updateField('studioName', e.target.value)}
+        <div className="max-w-3xl space-y-5">
+          {/* Studio Logo Upload Section */}
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="studio-heading text-sm font-semibold text-[#111827]">
+                  Studio Logo
+                </h2>
+                <p className="mt-0.5 text-xs text-[#52525B]">
+                  Shown on invoices, quotes, contracts, and sidebar. PNG or JPEG, max 2 MB.
+                </p>
+              </div>
+              {logoNotice ? (
+                <Badge tone="emerald">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {logoNotice}
+                </Badge>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex h-16 w-40 items-center justify-center overflow-hidden rounded-[8px] border border-dashed border-[#D4D4CE] bg-[#FAFAF8] p-2">
+                {logoPreviewUrl ? (
+                  <img
+                    src={logoPreviewUrl}
+                    alt="Selected logo preview"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : !logoMissing && settings.logoR2Key ? (
+                  <img
+                    src={`/api/public/logo?v=${logoCacheBust}`}
+                    alt="Studio logo"
+                    onError={() => setLogoMissing(true)}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <div className="flex items-center gap-1.5 text-xs text-[#71717A]">
+                    <ImageIcon className="h-4 w-4" />
+                    No logo uploaded
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[7px] border border-[#D4D4CE] bg-white px-3 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1]">
+                  <Upload className="h-3.5 w-3.5" />
+                  Choose Image
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    className="sr-only"
+                    onChange={(e) => handleSelectLogoFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+
+                <Button
+                  size="sm"
+                  disabled={!logoFile || uploadingLogo}
+                  onClick={() => void handleUploadLogo()}
+                >
+                  {uploadingLogo ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  {uploadingLogo ? 'Uploading…' : 'Upload Logo'}
+                </Button>
+
+                {settings.logoR2Key && !logoMissing ? (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    disabled={removingLogo}
+                    onClick={() => void handleRemoveLogo()}
+                  >
+                    {removingLogo ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    Remove
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+            {logoFile ? (
+              <p className="text-[11px] text-[#52525B]">
+                Ready to upload: <span className="font-mono text-[#111827]">{logoFile.name}</span>{' '}
+                ({Math.round(logoFile.size / 1024)} KB)
+              </p>
+            ) : null}
+          </Card>
+
+          <Card className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                label="Studio Name"
+                value={settings.studioName}
+                onChange={(e) => updateField('studioName', e.target.value)}
+              />
+              <Input
+                label="Legal Entity Name"
+                value={settings.legalName ?? ''}
+                onChange={(e) => updateField('legalName', e.target.value || null)}
+              />
+              <Input
+                label="Email"
+                type="email"
+                value={settings.email ?? ''}
+                onChange={(e) => updateField('email', e.target.value || null)}
+              />
+              <Input
+                label="Phone"
+                value={settings.phone ?? ''}
+                onChange={(e) => updateField('phone', e.target.value || null)}
+              />
+              <Input
+                label="GSTIN (optional)"
+                placeholder="Leave blank if not GST-registered"
+                value={settings.gstin ?? ''}
+                onChange={(e) => updateField('gstin', e.target.value.toUpperCase() || null)}
+              />
+              <Input
+                label="PAN (optional)"
+                placeholder="Optional"
+                value={settings.pan ?? ''}
+                onChange={(e) => updateField('pan', e.target.value.toUpperCase() || null)}
+              />
+              <Select
+                label="State Code (optional)"
+                value={settings.stateCode ?? ''}
+                onChange={(e) => updateField('stateCode', e.target.value || null)}
+              >
+                <option value="">Select state…</option>
+                {INDIAN_STATE_CODES.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.code} — {s.name}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                label="Default GST Rate (%)"
+                type="number"
+                min="0"
+                max="100"
+                step="any"
+                placeholder="0"
+                hint="Use 0 if your studio does not charge GST."
+                value={String(settings.defaultTaxRateBps / 100)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const parsed = raw === '' ? 0 : Number.parseFloat(raw);
+                  const safePct = Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 0;
+                  updateField('defaultTaxRateBps', Math.round(safePct * 100));
+                }}
+              />
+              <Input
+                label="Invoice Prefix"
+                value={settings.invoicePrefix}
+                onChange={(e) => updateField('invoicePrefix', e.target.value)}
+              />
+              <Input
+                label="Quote Prefix"
+                value={settings.quotePrefix}
+                onChange={(e) => updateField('quotePrefix', e.target.value)}
+              />
+              <Input
+                label="Contract Prefix"
+                value={settings.contractPrefix}
+                onChange={(e) => updateField('contractPrefix', e.target.value)}
+              />
+            </div>
+            <Textarea
+              label="Registered Studio Address"
+              rows={3}
+              value={settings.address ?? ''}
+              onChange={(e) => updateField('address', e.target.value || null)}
             />
-            <Input
-              label="Legal Entity Name"
-              value={settings.legalName ?? ''}
-              onChange={(e) => updateField('legalName', e.target.value || null)}
-            />
-            <Input
-              label="Email"
-              type="email"
-              value={settings.email ?? ''}
-              onChange={(e) => updateField('email', e.target.value || null)}
-            />
-            <Input
-              label="Phone"
-              value={settings.phone ?? ''}
-              onChange={(e) => updateField('phone', e.target.value || null)}
-            />
-            <Input
-              label="GSTIN"
-              value={settings.gstin ?? ''}
-              onChange={(e) => updateField('gstin', e.target.value.toUpperCase() || null)}
-            />
-            <Input
-              label="PAN"
-              value={settings.pan ?? ''}
-              onChange={(e) => updateField('pan', e.target.value.toUpperCase() || null)}
-            />
-            <Select
-              label="State Code"
-              value={settings.stateCode ?? ''}
-              onChange={(e) => updateField('stateCode', e.target.value || null)}
-            >
-              <option value="">Select state…</option>
-              {INDIAN_STATE_CODES.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.code} — {s.name}
-                </option>
-              ))}
-            </Select>
-            <Input
-              label="Default GST Rate (%)"
-              type="number"
-              value={String(settings.defaultTaxRateBps / 100)}
-              onChange={(e) =>
-                updateField('defaultTaxRateBps', Math.round((Number(e.target.value) || 0) * 100))
-              }
-            />
-            <Input
-              label="Invoice Prefix"
-              value={settings.invoicePrefix}
-              onChange={(e) => updateField('invoicePrefix', e.target.value)}
-            />
-            <Input
-              label="Quote Prefix"
-              value={settings.quotePrefix}
-              onChange={(e) => updateField('quotePrefix', e.target.value)}
-            />
-            <Input
-              label="Contract Prefix"
-              value={settings.contractPrefix}
-              onChange={(e) => updateField('contractPrefix', e.target.value)}
-            />
-          </div>
-          <Textarea
-            label="Registered Studio Address"
-            rows={3}
-            value={settings.address ?? ''}
-            onChange={(e) => updateField('address', e.target.value || null)}
-          />
-        </Card>
+          </Card>
+        </div>
       ) : null}
 
       {!loading && settings && tab === 'bank' ? (

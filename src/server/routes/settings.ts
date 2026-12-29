@@ -9,7 +9,8 @@ import {
   exchangeGoogleOAuthCode,
   getGoogleOAuthStatus,
 } from '../agent/oauth.js';
-import { studioSettings } from '../db/schema.js';
+import type { Database } from '../db/client.js';
+import { contracts, documents, studioSettings } from '../db/schema.js';
 import { writeAuditLog } from '../lib/audit.js';
 import type { AppEnv } from '../lib/context.js';
 import { decryptSecret, encryptSecret, timingSafeEqual } from '../lib/crypto.js';
@@ -108,6 +109,17 @@ function mapSettingsRow(row: typeof studioSettings.$inferSelect): StudioSettings
     alertEmailRecipient: row.alertEmailRecipient,
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const ALLOWED_LOGO_TYPES = new Map<string, string>([
+  ['image/png', 'png'],
+  ['image/jpeg', 'jpg'],
+]);
+
+async function invalidateAllCachedPdfs(db: Database): Promise<void> {
+  await db.update(documents).set({ pdfR2Key: null });
+  await db.update(contracts).set({ pdfR2Key: null });
 }
 
 function getCookieEncryptionKey(env: Env): string {
@@ -310,6 +322,8 @@ settingsRoutes.patch('/', requirePermission('settings.manage'), async (c) => {
     return c.json({ error: 'Failed to update studio settings' }, 500);
   }
 
+  await invalidateAllCachedPdfs(db);
+
   await writeAuditLog(db, {
     actorMemberId: auth.member.id,
     actorEmail: auth.member.email,
@@ -322,6 +336,121 @@ settingsRoutes.patch('/', requirePermission('settings.manage'), async (c) => {
   });
 
   return c.json({ settings: mapSettingsRow(updated) });
+});
+
+settingsRoutes.post('/logo', requirePermission('settings.manage'), async (c) => {
+  const db = c.get('db');
+  const auth = c.get('auth');
+
+  let formData: FormData;
+  try {
+    formData = await c.req.formData();
+  } catch {
+    return c.json({ error: 'Expected multipart form-data upload' }, 400);
+  }
+
+  const file = formData.get('file');
+  if (!file || typeof file === 'string') {
+    return c.json({ error: 'Missing logo file field' }, 400);
+  }
+
+  const contentType = file.type.toLowerCase();
+  const ext = ALLOWED_LOGO_TYPES.get(contentType);
+  if (!ext) {
+    return c.json({ error: 'Only PNG and JPEG images are supported for the studio logo.' }, 400);
+  }
+
+  if (file.size === 0) {
+    return c.json({ error: 'Uploaded logo file is empty.' }, 400);
+  }
+  if (file.size > MAX_LOGO_BYTES) {
+    return c.json({ error: 'Logo file must be 2 MB or smaller.' }, 400);
+  }
+
+  let [existing] = await db.select().from(studioSettings).limit(1);
+  if (!existing) {
+    await ensureSeedData(db);
+    [existing] = await db.select().from(studioSettings).limit(1);
+  }
+  if (!existing) {
+    return c.json({ error: 'Studio settings not initialized' }, 500);
+  }
+
+  const now = Date.now();
+  const logoR2Key = `studio/logo-${now}.${ext}`;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+
+  await c.env.STUDIO_FILES.put(logoR2Key, bytes, {
+    httpMetadata: { contentType },
+  });
+
+  if (existing.logoR2Key) {
+    try {
+      await c.env.STUDIO_FILES.delete(existing.logoR2Key);
+    } catch {
+      // Ignore cleanup failures for previous logo object
+    }
+  }
+
+  await db
+    .update(studioSettings)
+    .set({ logoR2Key, updatedAt: new Date() })
+    .where(eq(studioSettings.id, existing.id));
+
+  await invalidateAllCachedPdfs(db);
+
+  await writeAuditLog(db, {
+    actorMemberId: auth.member.id,
+    actorEmail: auth.member.email,
+    action: 'settings.logo_updated',
+    entityType: 'studio_settings',
+    entityId: existing.id,
+    summary: 'Uploaded new studio logo',
+    metadata: { logoR2Key, contentType, size: file.size },
+    ipAddress: getClientIp(c),
+  });
+
+  return c.json({
+    logoR2Key,
+    logoUrl: `/api/public/logo?v=${now}`,
+  });
+});
+
+settingsRoutes.delete('/logo', requirePermission('settings.manage'), async (c) => {
+  const db = c.get('db');
+  const auth = c.get('auth');
+
+  const [existing] = await db.select().from(studioSettings).limit(1);
+  if (!existing) {
+    return c.json({ error: 'Studio settings not initialized' }, 500);
+  }
+
+  if (existing.logoR2Key) {
+    try {
+      await c.env.STUDIO_FILES.delete(existing.logoR2Key);
+    } catch {
+      // Ignore deletion errors if object is already missing
+    }
+  }
+
+  await db
+    .update(studioSettings)
+    .set({ logoR2Key: null, updatedAt: new Date() })
+    .where(eq(studioSettings.id, existing.id));
+
+  await invalidateAllCachedPdfs(db);
+
+  await writeAuditLog(db, {
+    actorMemberId: auth.member.id,
+    actorEmail: auth.member.email,
+    action: 'settings.logo_removed',
+    entityType: 'studio_settings',
+    entityId: existing.id,
+    summary: 'Removed studio logo',
+    ipAddress: getClientIp(c),
+  });
+
+  return c.json({ logoR2Key: null, logoUrl: null });
 });
 
 settingsRoutes.get(

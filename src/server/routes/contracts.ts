@@ -15,7 +15,7 @@ import type { AppEnv } from '../lib/context.js';
 import { generateShareToken } from '../lib/crypto.js';
 import { getClientIp, isUuid, requirePermission } from '../middleware/auth.js';
 import { getNextDocumentNumber } from '../services/gst.js';
-import { renderContractPdf } from '../services/pdf.js';
+import { loadStudioLogo, renderContractPdf } from '../services/pdf.js';
 
 const currencySchema = z.enum(['INR', 'USD', 'EUR', 'GBP']);
 const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -438,6 +438,8 @@ contractsRoutes.get('/:id/pdf', requirePermission('contracts.view'), async (c) =
   const db = c.get('db');
   const id = c.req.param('id');
   const refresh = c.req.query('refresh') === '1';
+  const download = c.req.query('download') === '1';
+  const disposition = download ? 'attachment' : 'inline';
 
   if (!isUuid(id)) {
     return c.json({ error: 'Invalid contract ID' }, 400);
@@ -453,6 +455,8 @@ contractsRoutes.get('/:id/pdf', requirePermission('contracts.view'), async (c) =
     return c.json({ error: 'Contract not found' }, 404);
   }
 
+  const filename = `${contractRow.contractNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+
   if (contractRow.pdfR2Key && !refresh) {
     const cached = await c.env.STUDIO_FILES.get(contractRow.pdfR2Key);
     if (cached) {
@@ -460,7 +464,7 @@ contractsRoutes.get('/:id/pdf', requirePermission('contracts.view'), async (c) =
         status: 200,
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `inline; filename="${contractRow.contractNumber}.pdf"`,
+          'Content-Disposition': `${disposition}; filename="${filename}"`,
           'Cache-Control': 'private, max-age=300',
         },
       });
@@ -483,13 +487,15 @@ contractsRoutes.get('/:id/pdf', requirePermission('contracts.view'), async (c) =
     return c.json({ error: 'Failed to prepare contract DTO' }, 500);
   }
 
+  const logo = await loadStudioLogo(c.env, studioRow.logoR2Key);
   const pdfBytes = await renderContractPdf(
     contractDto,
     mapStudioSettings(studioRow),
     mapClientDto(clientRow),
+    logo,
   );
 
-  const key = `contracts/${contractRow.id}/${contractRow.contractNumber}.pdf`;
+  const key = `contracts/${contractRow.id}/${contractRow.contractNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
   await c.env.STUDIO_FILES.put(key, pdfBytes, {
     httpMetadata: {
       contentType: 'application/pdf',
@@ -505,7 +511,7 @@ contractsRoutes.get('/:id/pdf', requirePermission('contracts.view'), async (c) =
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${contractRow.contractNumber}.pdf"`,
+      'Content-Disposition': `${disposition}; filename="${filename}"`,
       'Cache-Control': 'private, max-age=300',
     },
   });

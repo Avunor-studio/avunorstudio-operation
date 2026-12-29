@@ -177,6 +177,10 @@ membersRoutes.post('/', requirePermission('members.manage'), async (c) => {
   }
 
   if (uniqueRoleIds.length > 0) {
+    if (!auth.member.isOwner) {
+      return c.json({ error: 'Only the Studio Owner can assign or modify member roles.' }, 403);
+    }
+
     const roleRows = await db
       .select()
       .from(roles)
@@ -187,6 +191,9 @@ membersRoutes.post('/', requirePermission('members.manage'), async (c) => {
     }
 
     for (const role of roleRows) {
+      if (role.isSystem && role.name.toLowerCase() === 'owner') {
+        return c.json({ error: 'The Owner role cannot be assigned to another member.' }, 403);
+      }
       if (!canManageRole(auth.member.isOwner, auth.highestRolePosition, role.position)) {
         return c.json(
           { error: `Cannot assign role "${role.name}" at or above your highest role position` },
@@ -298,6 +305,10 @@ membersRoutes.patch('/:id', requirePermission('members.manage'), async (c) => {
   }
 
   if (body.roleIds !== undefined) {
+    if (!auth.member.isOwner) {
+      return c.json({ error: 'Only the Studio Owner can assign or modify member roles.' }, 403);
+    }
+
     const uniqueRoleIds = Array.from(new Set(body.roleIds));
     if (uniqueRoleIds.length > 0) {
       const roleRows = await db
@@ -310,6 +321,9 @@ membersRoutes.patch('/:id', requirePermission('members.manage'), async (c) => {
       }
 
       for (const role of roleRows) {
+        if (role.isSystem && role.name.toLowerCase() === 'owner' && !target.isOwner) {
+          return c.json({ error: 'The Owner role cannot be assigned to another member.' }, 403);
+        }
         if (!canManageRole(auth.member.isOwner, auth.highestRolePosition, role.position)) {
           return c.json(
             { error: `Cannot assign role "${role.name}" at or above your highest role position` },

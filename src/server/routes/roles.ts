@@ -66,6 +66,10 @@ rolesRoutes.post('/', requirePermission('roles.manage'), async (c) => {
   const db = c.get('db');
   const auth = c.get('auth');
 
+  if (!auth.member.isOwner) {
+    return c.json({ error: 'Only the Studio Owner can create, edit, or delete roles.' }, 403);
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await c.req.json();
@@ -134,6 +138,11 @@ rolesRoutes.post('/', requirePermission('roles.manage'), async (c) => {
 rolesRoutes.patch('/:id', requirePermission('roles.manage'), async (c) => {
   const db = c.get('db');
   const auth = c.get('auth');
+
+  if (!auth.member.isOwner) {
+    return c.json({ error: 'Only the Studio Owner can create, edit, or delete roles.' }, 403);
+  }
+
   const id = c.req.param('id');
 
   if (!isUuid(id)) {
@@ -253,6 +262,11 @@ rolesRoutes.patch('/:id', requirePermission('roles.manage'), async (c) => {
 rolesRoutes.delete('/:id', requirePermission('roles.manage'), async (c) => {
   const db = c.get('db');
   const auth = c.get('auth');
+
+  if (!auth.member.isOwner) {
+    return c.json({ error: 'Only the Studio Owner can create, edit, or delete roles.' }, 403);
+  }
+
   const id = c.req.param('id');
 
   if (!isUuid(id)) {

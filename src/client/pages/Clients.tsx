@@ -501,19 +501,19 @@ export function ClientsPage() {
             <option value="GBP">GBP (£)</option>
           </Select>
           <Input
-            label="GSTIN"
+            label="GSTIN (optional)"
             placeholder="27AABCU9603R1ZM"
             value={form.gstin}
             onChange={(e) => setForm({ ...form, gstin: e.target.value })}
           />
           <Input
-            label="PAN"
+            label="PAN (optional)"
             placeholder="AABCU9603R"
             value={form.pan}
             onChange={(e) => setForm({ ...form, pan: e.target.value })}
           />
           <Select
-            label="State Code"
+            label="State Code (optional)"
             value={form.stateCode}
             onChange={(e) => setForm({ ...form, stateCode: e.target.value })}
           >

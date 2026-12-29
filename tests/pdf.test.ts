@@ -8,7 +8,8 @@ import type {
   PaymentDTO,
   StudioSettingsDTO,
 } from '../src/shared/types';
-import { renderContractPdf, renderDocumentPdf } from '../src/server/services/pdf';
+import { loadStudioLogo, renderContractPdf, renderDocumentPdf, type PdfLogoAsset } from '../src/server/services/pdf';
+import { createVercelBlobBucket } from '../src/server/lib/storage';
 
 const mockStudio: StudioSettingsDTO = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -296,5 +297,104 @@ describe('renderContractPdf', () => {
     assertPdfHeader(bytes);
     const parsed = await PDFDocument.load(bytes);
     expect(parsed.getPageCount()).toBeGreaterThanOrEqual(2);
+  });
+
+  it('embeds a valid 1x1 PNG logo cleanly in both document and contract PDFs', async () => {
+    // Minimal valid 1x1 RGBA PNG
+    const oneByOnePng = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        'base64',
+      ),
+    );
+    const logoAsset: PdfLogoAsset = {
+      bytes: oneByOnePng,
+      contentType: 'image/png',
+    };
+
+    const doc: DocumentDTO = {
+      id: '00000000-0000-4000-8000-000000000199',
+      type: 'invoice',
+      docNumber: 'INV/2026-27/099',
+      status: 'sent',
+      clientId: mockClient.id,
+      projectId: null,
+      convertedFromQuoteId: null,
+      title: 'Logo Test Invoice',
+      currency: 'INR',
+      issueDate: '2026-12-29',
+      dueDate: '2027-01-12',
+      validUntil: null,
+      isInterstate: false,
+      subtotalPaise: 10000000,
+      discountPaise: 0,
+      cgstPaise: 900000,
+      sgstPaise: 900000,
+      igstPaise: 0,
+      taxTotalPaise: 1800000,
+      totalPaise: 11800000,
+      amountPaidPaise: 0,
+      balanceDuePaise: 11800000,
+      notes: null,
+      terms: null,
+      shareToken: 'share-token-logo-test',
+      pdfR2Key: null,
+      sentAt: null,
+      viewedAt: null,
+      paidAt: null,
+      createdAt: '2026-12-29T00:00:00.000Z',
+      updatedAt: '2026-12-29T00:00:00.000Z',
+    };
+
+    const docWithLogo = await renderDocumentPdf(doc, baseItems, [], mockStudio, mockClient, logoAsset);
+    const docWithoutLogo = await renderDocumentPdf(doc, baseItems, [], mockStudio, mockClient, null);
+    assertPdfHeader(docWithLogo);
+    expect(docWithLogo.byteLength).toBeGreaterThan(docWithoutLogo.byteLength);
+
+    const contract: ContractDTO = {
+      id: '00000000-0000-4000-8000-000000000399',
+      contractNumber: 'CTR/2026-27/099',
+      clientId: mockClient.id,
+      projectId: null,
+      title: 'Logo Test Agreement',
+      bodyMarkdown: '## Terms\n\nSimple agreement terms.',
+      status: 'draft',
+      valuePaise: 10000000,
+      currency: 'INR',
+      effectiveDate: '2026-12-29',
+      expiresAt: null,
+      shareToken: 'contract-logo-test',
+      signedByName: null,
+      signedByEmail: null,
+      signedAt: null,
+      signatureIp: null,
+      pdfR2Key: null,
+      createdAt: '2026-12-29T00:00:00.000Z',
+      updatedAt: '2026-12-29T00:00:00.000Z',
+    };
+
+    const contractWithLogo = await renderContractPdf(contract, mockStudio, mockClient, logoAsset);
+    const contractWithoutLogo = await renderContractPdf(contract, mockStudio, mockClient, null);
+    assertPdfHeader(contractWithLogo);
+    expect(contractWithLogo.byteLength).toBeGreaterThan(contractWithoutLogo.byteLength);
+
+    // Invalid image bytes should never throw
+    const badLogoPdf = await renderDocumentPdf(doc, baseItems, [], mockStudio, mockClient, {
+      bytes: new Uint8Array([1, 2, 3, 4]),
+      contentType: 'image/png',
+    });
+    assertPdfHeader(badLogoPdf);
+
+    // loadStudioLogo round-trip via storage bucket
+    const bucket = createVercelBlobBucket();
+    await bucket.put('studio/logo-test.png', oneByOnePng, {
+      httpMetadata: { contentType: 'image/png' },
+    });
+    const loaded = await loadStudioLogo({ STUDIO_FILES: bucket } as Env, 'studio/logo-test.png');
+    expect(loaded).not.toBeNull();
+    expect(loaded?.contentType).toBe('image/png');
+    expect(loaded?.bytes.byteLength).toBe(oneByOnePng.byteLength);
+    expect(await loadStudioLogo({ STUDIO_FILES: bucket } as Env, null)).toBeNull();
+    expect(await loadStudioLogo({ STUDIO_FILES: bucket } as Env, 'studio/missing.png')).toBeNull();
   });
 });

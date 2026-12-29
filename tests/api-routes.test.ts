@@ -5,6 +5,8 @@ import { app } from '../src/server/index';
 import type { AppEnv, AuthContext } from '../src/server/lib/context';
 import { createVercelBlobBucket } from '../src/server/lib/storage';
 import { requirePermission } from '../src/server/middleware/auth';
+import { rolesRoutes } from '../src/server/routes/roles';
+import { membersRoutes } from '../src/server/routes/members';
 
 function createMockAuth(permissions: PermissionKey[]): AuthContext {
   return {
@@ -122,5 +124,119 @@ describe('Hono API routes', () => {
 
     await bucket.delete(key);
     expect(await bucket.get(key)).toBeNull();
+  });
+
+  it('rolesRoutes blocks non-owner POST, PATCH, DELETE even with roles.manage permission', async () => {
+    const testApp = new Hono<AppEnv>();
+    testApp.use('*', async (c, next) => {
+      c.set('auth', createMockAuth(['roles.manage']));
+      c.set('db', {} as AppEnv['Variables']['db']);
+      await next();
+    });
+    testApp.route('/roles', rolesRoutes);
+
+    const postRes = await testApp.request('/roles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'CEO', position: 90, allowPermissions: [], denyPermissions: [] }),
+    });
+    expect(postRes.status).toBe(403);
+    expect(await postRes.json()).toEqual({
+      error: 'Only the Studio Owner can create, edit, or delete roles.',
+    });
+
+    const patchRes = await testApp.request('/roles/00000000-0000-4000-8000-000000000099', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed' }),
+    });
+    expect(patchRes.status).toBe(403);
+    expect(await patchRes.json()).toEqual({
+      error: 'Only the Studio Owner can create, edit, or delete roles.',
+    });
+
+    const delRes = await testApp.request('/roles/00000000-0000-4000-8000-000000000099', {
+      method: 'DELETE',
+    });
+    expect(delRes.status).toBe(403);
+    expect(await delRes.json()).toEqual({
+      error: 'Only the Studio Owner can create, edit, or delete roles.',
+    });
+  });
+
+  it('membersRoutes blocks non-owner role assignment on POST and PATCH', async () => {
+    const fakeSelectDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [],
+          }),
+        }),
+      }),
+    };
+    const fakePatchDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [
+              {
+                id: '00000000-0000-4000-8000-000000000050',
+                isOwner: false,
+                email: 'dev@avunor.studio',
+                fullName: 'Dev Member',
+              },
+            ],
+            innerJoin: () => ({
+              where: async () => [],
+            }),
+          }),
+          innerJoin: () => ({
+            where: async () => [],
+          }),
+        }),
+      }),
+    };
+
+    const postApp = new Hono<AppEnv>();
+    postApp.use('*', async (c, next) => {
+      c.set('auth', createMockAuth(['members.manage']));
+      c.set('db', fakeSelectDb as unknown as AppEnv['Variables']['db']);
+      await next();
+    });
+    postApp.route('/members', membersRoutes);
+
+    const postRes = await postApp.request('/members', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'new@avunor.studio',
+        fullName: 'New Member',
+        roleIds: ['00000000-0000-4000-8000-000000000099'],
+      }),
+    });
+    expect(postRes.status).toBe(403);
+    expect(await postRes.json()).toEqual({
+      error: 'Only the Studio Owner can assign or modify member roles.',
+    });
+
+    const patchApp = new Hono<AppEnv>();
+    patchApp.use('*', async (c, next) => {
+      c.set('auth', createMockAuth(['members.manage']));
+      c.set('db', fakePatchDb as unknown as AppEnv['Variables']['db']);
+      await next();
+    });
+    patchApp.route('/members', membersRoutes);
+
+    const patchRes = await patchApp.request('/members/00000000-0000-4000-8000-000000000050', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roleIds: ['00000000-0000-4000-8000-000000000099'],
+      }),
+    });
+    expect(patchRes.status).toBe(403);
+    expect(await patchRes.json()).toEqual({
+      error: 'Only the Studio Owner can assign or modify member roles.',
+    });
   });
 });

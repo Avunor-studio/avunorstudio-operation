@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Download, Plus, Send } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Loader2, Plus, Send } from 'lucide-react';
 import type {
   ClientDTO,
   ContractDTO,
@@ -59,6 +59,7 @@ export function ContractsPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({
@@ -165,12 +166,18 @@ export function ContractsPage() {
     }
   };
 
-  const handleDownloadPdf = async (contract: ContractDTO) => {
+  const handleDownloadPdf = async (doc: ContractDTO) => {
     setError(null);
+    setDownloadingId(doc.id);
     try {
-      await downloadBlob(`/api/v1/contracts/${contract.id}/pdf`, `${contract.contractNumber}.pdf`);
+      await downloadBlob(
+        `/api/v1/contracts/${doc.id}/pdf?download=1`,
+        `${doc.contractNumber}.pdf`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'PDF download failed.');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -274,13 +281,29 @@ export function ContractsPage() {
                             <Copy className="h-3.5 w-3.5" />
                           )}
                         </Button>
+                        <a
+                          href={`/contract/${contract.shareToken}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#D4D4CE] bg-white px-2.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1]"
+                          title="Open public contract page"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          View
+                        </a>
                         <Button
-                          variant="ghost"
+                          variant="secondary"
                           size="sm"
+                          disabled={downloadingId === contract.id}
                           onClick={() => void handleDownloadPdf(contract)}
                           title="Download PDF"
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          {downloadingId === contract.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          {downloadingId === contract.id ? 'Downloading…' : 'Download PDF'}
                         </Button>
                       </div>
                     </td>

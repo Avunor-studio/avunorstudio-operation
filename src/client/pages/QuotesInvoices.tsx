@@ -4,7 +4,9 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   IndianRupee,
+  Loader2,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -15,6 +17,7 @@ import type {
   DocumentType,
   PaymentMethod,
   ProjectDTO,
+  StudioSettingsDTO,
 } from '../../shared/types';
 import { usePermissions } from '../context/AuthContext';
 import { apiFetch, downloadBlob, extractList } from '../lib/api';
@@ -49,7 +52,7 @@ interface LineItemDraft {
   taxRatePct: string;
 }
 
-function makeLineItem(): LineItemDraft {
+function makeLineItem(defaultTaxRatePct = '0'): LineItemDraft {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     description: '',
@@ -57,7 +60,7 @@ function makeLineItem(): LineItemDraft {
     quantity: '1',
     unit: 'service',
     unitPriceRupees: '',
-    taxRatePct: '18',
+    taxRatePct: defaultTaxRatePct,
   };
 }
 
@@ -80,6 +83,8 @@ export function QuotesInvoicesPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [defaultTaxRatePct, setDefaultTaxRatePct] = useState('0');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [docForm, setDocForm] = useState({
@@ -111,7 +116,7 @@ export function QuotesInvoicesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [docsRes, clientsRes, projectsRes] = await Promise.all([
+      const [docsRes, clientsRes, projectsRes, settingsRes] = await Promise.all([
         apiFetch<DocumentDTO[] | Record<string, unknown>>('/api/v1/documents'),
         can('clients.view')
           ? apiFetch<ClientDTO[] | Record<string, unknown>>('/api/v1/clients')
@@ -119,10 +124,19 @@ export function QuotesInvoicesPage() {
         canAny(['projects.view_all', 'projects.view_assigned'])
           ? apiFetch<ProjectDTO[] | Record<string, unknown>>('/api/v1/projects')
           : Promise.resolve<ProjectDTO[]>([]),
+        apiFetch<StudioSettingsDTO | { settings: StudioSettingsDTO }>('/api/v1/settings').catch(
+          () => null,
+        ),
       ]);
       setDocuments(extractList<DocumentDTO>(docsRes, 'documents'));
       setClients(extractList<ClientDTO>(clientsRes, 'clients'));
       setProjects(extractList<ProjectDTO>(projectsRes, 'projects'));
+      if (settingsRes) {
+        const s = 'settings' in settingsRes ? settingsRes.settings : settingsRes;
+        const rateBps = s.defaultTaxRateBps ?? 0;
+        const nextPct = !s.gstin && rateBps === 0 ? 0 : rateBps / 100;
+        setDefaultTaxRatePct(String(nextPct));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load documents.');
     } finally {
@@ -210,7 +224,7 @@ export function QuotesInvoicesPage() {
           ? 'Payment due within 14 days via UPI or NEFT/IMPS.'
           : 'Quote valid for 30 days from date of issue.',
     });
-    setLineItems([makeLineItem()]);
+    setLineItems([makeLineItem(defaultTaxRatePct)]);
     setCreateOpen(true);
   };
 
@@ -316,10 +330,13 @@ export function QuotesInvoicesPage() {
 
   const handleDownloadPdf = async (doc: DocumentDTO) => {
     setError(null);
+    setDownloadingId(doc.id);
     try {
-      await downloadBlob(`/api/v1/documents/${doc.id}/pdf`, `${doc.docNumber}.pdf`);
+      await downloadBlob(`/api/v1/documents/${doc.id}/pdf?download=1`, `${doc.docNumber}.pdf`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'PDF download failed.');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -484,13 +501,29 @@ export function QuotesInvoicesPage() {
                             <Copy className="h-3.5 w-3.5" />
                           )}
                         </Button>
+                        <a
+                          href={`/invoice/${doc.shareToken}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#D4D4CE] bg-white px-2.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F4F4F1]"
+                          title="Open public invoice page"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          View
+                        </a>
                         <Button
-                          variant="ghost"
+                          variant="secondary"
                           size="sm"
+                          disabled={downloadingId === doc.id}
                           onClick={() => void handleDownloadPdf(doc)}
                           title="Download PDF"
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          {downloadingId === doc.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          {downloadingId === doc.id ? 'Downloading…' : 'Download PDF'}
                         </Button>
                       </div>
                     </td>
@@ -636,7 +669,7 @@ export function QuotesInvoicesPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setLineItems((prev) => [...prev, makeLineItem()])}
+                onClick={() => setLineItems((prev) => [...prev, makeLineItem(defaultTaxRatePct)])}
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Item
@@ -715,6 +748,9 @@ export function QuotesInvoicesPage() {
                     <option value="12">12%</option>
                     <option value="18">18%</option>
                     <option value="28">28%</option>
+                    {!['0', '5', '12', '18', '28'].includes(item.taxRatePct) ? (
+                      <option value={item.taxRatePct}>{item.taxRatePct}%</option>
+                    ) : null}
                   </select>
                   <button
                     type="button"

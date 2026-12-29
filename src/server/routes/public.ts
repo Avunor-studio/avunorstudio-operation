@@ -25,7 +25,7 @@ import {
 import { writeAuditLog } from '../lib/audit.js';
 import type { AppEnv } from '../lib/context.js';
 import { buildUpiUri } from '../services/gst.js';
-import { renderContractPdf, renderDocumentPdf } from '../services/pdf.js';
+import { loadStudioLogo, renderContractPdf, renderDocumentPdf } from '../services/pdf.js';
 import { encodeQrMatrix, qrMatrixToSvg } from '../services/qr.js';
 
 const signContractSchema = z.object({
@@ -150,6 +150,38 @@ function toContractDTO(row: typeof contracts.$inferSelect): ContractDTO {
 }
 
 const publicRoute = new Hono<AppEnv>();
+
+// GET /api/public/logo
+publicRoute.get('/logo', async (c) => {
+  const db = c.get('db');
+  const [settingsRow] = await db
+    .select({ logoR2Key: studioSettings.logoR2Key })
+    .from(studioSettings)
+    .limit(1);
+
+  if (!settingsRow?.logoR2Key) {
+    return c.json({ error: 'Logo not found' }, 404);
+  }
+
+  const obj = await c.env.STUDIO_FILES.get(settingsRow.logoR2Key);
+  if (!obj) {
+    return c.json({ error: 'Logo not found' }, 404);
+  }
+
+  const rawType = obj.httpMetadata?.contentType?.toLowerCase();
+  const contentType =
+    rawType === 'image/jpeg' || rawType === 'image/jpg' || /\.jpe?g$/i.test(settingsRow.logoR2Key)
+      ? 'image/jpeg'
+      : 'image/png';
+
+  return new Response(obj.body, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=300',
+    },
+  });
+});
 
 // GET /api/public/invoice/:token
 publicRoute.get('/invoice/:token', async (c) => {
@@ -303,14 +335,18 @@ publicRoute.get('/invoice/:token/pdf', async (c) => {
     return c.json({ error: 'Invoice or quote not found' }, 404);
   }
 
-  const filename = `${found.doc.docNumber.replace(/[^A-Za-z0-9_-]/g, '-')}.pdf`;
-  if (found.doc.pdfR2Key) {
+  const filename = `${found.doc.docNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+  const download = c.req.query('download') === '1';
+  const refresh = c.req.query('refresh') === '1';
+  const disposition = download ? 'attachment' : 'inline';
+
+  if (found.doc.pdfR2Key && !refresh) {
     const cached = await c.env.STUDIO_FILES.get(found.doc.pdfR2Key);
     if (cached) {
       return new Response(cached.body, {
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `inline; filename="${filename}"`,
+          'Content-Disposition': `${disposition}; filename="${filename}"`,
           'Cache-Control': 'private, max-age=300',
         },
       });
@@ -331,6 +367,7 @@ publicRoute.get('/invoice/:token/pdf', async (c) => {
 
   const settingsRows = await db.select().from(studioSettings).limit(1);
   const studio = toStudioSettingsDTO(settingsRows[0]);
+  const logo = await loadStudioLogo(c.env, studio.logoR2Key);
 
   const pdfBytes = await renderDocumentPdf(
     toDocumentDTO(found.doc),
@@ -361,6 +398,7 @@ publicRoute.get('/invoice/:token/pdf', async (c) => {
     })),
     studio,
     toClientDTO(found.client),
+    logo,
   );
 
   const r2Key = `documents/${found.doc.id}/${Date.now()}.pdf`;
@@ -375,7 +413,7 @@ publicRoute.get('/invoice/:token/pdf', async (c) => {
   return new Response(new Uint8Array(pdfBytes), {
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${filename}"`,
+      'Content-Disposition': `${disposition}; filename="${filename}"`,
       'Cache-Control': 'private, max-age=300',
     },
   });
@@ -500,7 +538,8 @@ publicRoute.post('/contract/:token/sign', async (c) => {
   };
 
   // Generate immutable signed PDF certificate and persist to R2
-  const signedPdfBytes = await renderContractPdf(signedDto, studio, toClientDTO(found.client));
+  const logo = await loadStudioLogo(c.env, studio.logoR2Key);
+  const signedPdfBytes = await renderContractPdf(signedDto, studio, toClientDTO(found.client), logo);
   const r2Key = `contracts/${found.contract.id}/signed-${Date.now()}.pdf`;
   await c.env.STUDIO_FILES.put(r2Key, signedPdfBytes, {
     httpMetadata: { contentType: 'application/pdf' },
@@ -582,14 +621,18 @@ publicRoute.get('/contract/:token/pdf', async (c) => {
     return c.json({ error: 'Contract not found' }, 404);
   }
 
-  const filename = `${found.contract.contractNumber.replace(/[^A-Za-z0-9_-]/g, '-')}.pdf`;
-  if (found.contract.pdfR2Key) {
+  const filename = `${found.contract.contractNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+  const download = c.req.query('download') === '1';
+  const refresh = c.req.query('refresh') === '1';
+  const disposition = download ? 'attachment' : 'inline';
+
+  if (found.contract.pdfR2Key && !refresh) {
     const cached = await c.env.STUDIO_FILES.get(found.contract.pdfR2Key);
     if (cached) {
       return new Response(cached.body, {
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `inline; filename="${filename}"`,
+          'Content-Disposition': `${disposition}; filename="${filename}"`,
           'Cache-Control': 'private, max-age=300',
         },
       });
@@ -598,16 +641,18 @@ publicRoute.get('/contract/:token/pdf', async (c) => {
 
   const settingsRows = await db.select().from(studioSettings).limit(1);
   const studio = toStudioSettingsDTO(settingsRows[0]);
+  const logo = await loadStudioLogo(c.env, studio.logoR2Key);
   const pdfBytes = await renderContractPdf(
     toContractDTO(found.contract),
     studio,
     toClientDTO(found.client),
+    logo,
   );
 
   return new Response(new Uint8Array(pdfBytes), {
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${filename}"`,
+      'Content-Disposition': `${disposition}; filename="${filename}"`,
       'Cache-Control': 'private, max-age=300',
     },
   });

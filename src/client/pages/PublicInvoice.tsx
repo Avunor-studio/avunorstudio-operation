@@ -16,6 +16,7 @@ export function PublicInvoicePage() {
   const [invoice, setInvoice] = useState<PublicInvoicePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [logoVisible, setLogoVisible] = useState(true);
 
   useEffect(() => {
     if (!token) return;
@@ -32,7 +33,7 @@ export function PublicInvoicePage() {
   const handleDownload = async () => {
     if (!token || !invoice) return;
     await downloadBlob(
-      `/api/public/invoice/${encodeURIComponent(token)}/pdf`,
+      `/api/public/invoice/${encodeURIComponent(token)}/pdf?download=1`,
       `${invoice.docNumber}.pdf`,
       true,
     );
@@ -78,6 +79,14 @@ export function PublicInvoicePage() {
         <article className="overflow-hidden rounded-[12px] border border-[#E5E5E0] bg-white">
           <div className="flex flex-col justify-between gap-6 border-b border-[#E5E5E0] p-6 sm:flex-row sm:p-8">
             <div>
+              {logoVisible ? (
+                <img
+                  src="/api/public/logo"
+                  alt={`${invoice.studio.studioName} logo`}
+                  onError={() => setLogoVisible(false)}
+                  className="mb-3 h-10 w-auto max-w-[160px] object-contain"
+                />
+              ) : null}
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
                 {invoice.type === 'quote' ? 'Tax Estimate / Quote' : 'Tax Invoice'}
               </p>

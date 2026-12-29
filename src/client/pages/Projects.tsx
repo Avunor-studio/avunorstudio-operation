@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
+  Loader2,
   Plus,
   Trash2,
   Users,
@@ -91,6 +92,7 @@ export function ProjectsPage() {
   const [form, setForm] = useState<ProjectForm>(EMPTY_FORM);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [newMilestone, setNewMilestone] = useState({ title: '', amountRupees: '', dueDate: '' });
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
 
@@ -120,6 +122,21 @@ export function ProjectsPage() {
   useEffect(() => {
     if (canView) void load();
   }, [canView, load]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      all: projects.length,
+      planned: 0,
+      active: 0,
+      on_hold: 0,
+      completed: 0,
+      archived: 0,
+    };
+    for (const p of projects) {
+      counts[p.status] = (counts[p.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [projects]);
 
   const filtered = useMemo(() => {
     if (statusFilter === 'all') return projects;
@@ -198,6 +215,23 @@ export function ProjectsPage() {
       setError(err instanceof Error ? err.message : 'Unable to save project.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (project: ProjectDTO, nextStatus: ProjectStatus) => {
+    if (nextStatus === project.status) return;
+    setStatusUpdatingId(project.id);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/projects/${project.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update project status.');
+    } finally {
+      setStatusUpdatingId(null);
     }
   };
 
@@ -289,19 +323,28 @@ export function ProjectsPage() {
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
       <div className="mb-4 flex flex-wrap gap-1.5">
-        {(['all', 'planned', 'active', 'on_hold', 'completed', 'archived'] as const).map((st) => (
+        {(
+          [
+            { id: 'all', label: 'All' },
+            { id: 'planned', label: 'Planned' },
+            { id: 'active', label: 'Active' },
+            { id: 'on_hold', label: 'On Hold' },
+            { id: 'completed', label: 'Completed' },
+            { id: 'archived', label: 'Archived' },
+          ] as const
+        ).map((tab) => (
           <button
-            key={st}
+            key={tab.id}
             type="button"
-            onClick={() => setStatusFilter(st)}
+            onClick={() => setStatusFilter(tab.id)}
             className={cn(
-              'rounded-full border px-3 py-1 text-xs font-medium capitalize transition-colors',
-              statusFilter === st
+              'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+              statusFilter === tab.id
                 ? 'border-[#18181B] bg-[#18181B] text-white'
                 : 'border-[#E5E5E0] bg-white text-[#52525B] hover:text-[#111827]',
             )}
           >
-            {st.replace('_', ' ')}
+            {tab.label} ({statusCounts[tab.id] ?? 0})
           </button>
         ))}
       </div>
@@ -348,8 +391,31 @@ export function ProjectsPage() {
                         ) : null}
                       </td>
                       <td className="px-5 py-3 text-[#52525B]">{project.clientName ?? '—'}</td>
-                      <td className="px-5 py-3">
-                        <StatusPill status={project.status} />
+                      <td className="px-5 py-3" onClick={(e) => e.stopPropagation()}>
+                        {canEdit ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <select
+                              aria-label={`Status for ${project.name}`}
+                              value={project.status}
+                              disabled={statusUpdatingId === project.id}
+                              onChange={(e) =>
+                                void handleStatusChange(project, e.target.value as ProjectStatus)
+                              }
+                              className="h-7 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs font-medium text-[#111827] focus:border-[#18181B] focus:outline-none disabled:opacity-60"
+                            >
+                              <option value="planned">Planned</option>
+                              <option value="active">Active</option>
+                              <option value="on_hold">On Hold</option>
+                              <option value="completed">Completed</option>
+                              <option value="archived">Archived</option>
+                            </select>
+                            {statusUpdatingId === project.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#52525B]" />
+                            ) : null}
+                          </div>
+                        ) : (
+                          <StatusPill status={project.status} />
+                        )}
                       </td>
                       <td className="px-5 py-3 text-xs tabular-nums text-[#52525B]">
                         {totalMs > 0 ? `${doneMs}/${totalMs} done` : '—'}
@@ -405,11 +471,34 @@ export function ProjectsPage() {
           <aside className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[#E5E5E0] bg-white shadow-xl">
             <div className="flex items-start justify-between gap-3 border-b border-[#E5E5E0] px-5 py-4">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="studio-heading text-base font-semibold text-[#111827]">
                     {selectedProject.name}
                   </h2>
-                  <StatusPill status={selectedProject.status} />
+                  {canEdit ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <select
+                        aria-label={`Status for ${selectedProject.name}`}
+                        value={selectedProject.status}
+                        disabled={statusUpdatingId === selectedProject.id}
+                        onChange={(e) =>
+                          void handleStatusChange(selectedProject, e.target.value as ProjectStatus)
+                        }
+                        className="h-7 rounded-[6px] border border-[#D4D4CE] bg-white px-2 text-xs font-medium text-[#111827] focus:border-[#18181B] focus:outline-none disabled:opacity-60"
+                      >
+                        <option value="planned">Planned</option>
+                        <option value="active">Active</option>
+                        <option value="on_hold">On Hold</option>
+                        <option value="completed">Completed</option>
+                        <option value="archived">Archived</option>
+                      </select>
+                      {statusUpdatingId === selectedProject.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#52525B]" />
+                      ) : null}
+                    </div>
+                  ) : (
+                    <StatusPill status={selectedProject.status} />
+                  )}
                 </div>
                 <p className="mt-0.5 text-xs text-[#52525B]">
                   {selectedProject.clientName ?? 'Client'}

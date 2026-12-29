@@ -27,7 +27,7 @@ import type { AppEnv } from '../lib/context.js';
 import { generateShareToken } from '../lib/crypto.js';
 import { requireAnyPermission, requirePermission } from '../middleware/auth.js';
 import { calculateDocumentTotals, getNextDocumentNumber } from '../services/gst.js';
-import { renderDocumentPdf } from '../services/pdf.js';
+import { loadStudioLogo, renderDocumentPdf } from '../services/pdf.js';
 
 const itemInputSchema = z.object({
   description: z.string().min(1).max(400),
@@ -843,16 +843,19 @@ documentsRoute.get('/:id/pdf', requireAnyPermission(['quotes.view', 'invoices.vi
     return c.json({ error: `Forbidden: missing ${requiredPerm} permission` }, 403);
   }
 
-  const filename = `${found.doc.docNumber.replace(/[^A-Za-z0-9_-]/g, '-')}.pdf`;
+  const filename = `${found.doc.docNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+  const download = c.req.query('download') === '1';
+  const refresh = c.req.query('refresh') === '1';
+  const disposition = download ? 'attachment' : 'inline';
 
   // Serve cached PDF from R2 if present
-  if (found.doc.pdfR2Key) {
+  if (found.doc.pdfR2Key && !refresh) {
     const cached = await c.env.STUDIO_FILES.get(found.doc.pdfR2Key);
     if (cached) {
       return new Response(cached.body, {
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `inline; filename="${filename}"`,
+          'Content-Disposition': `${disposition}; filename="${filename}"`,
           'Cache-Control': 'private, max-age=300',
         },
       });
@@ -873,6 +876,7 @@ documentsRoute.get('/:id/pdf', requireAnyPermission(['quotes.view', 'invoices.vi
 
   const settingsRows = await db.select().from(studioSettings).limit(1);
   const studio = toStudioSettingsDTO(settingsRows[0]);
+  const logo = await loadStudioLogo(c.env, studio.logoR2Key);
   const docDto = toDocumentDTO(found.doc);
   const pdfBytes = await renderDocumentPdf(
     docDto,
@@ -880,6 +884,7 @@ documentsRoute.get('/:id/pdf', requireAnyPermission(['quotes.view', 'invoices.vi
     paymentRows.map((p) => toPaymentDTO(p)),
     studio,
     toClientDTO(found.client),
+    logo,
   );
 
   const r2Key = `documents/${found.doc.id}/${Date.now()}.pdf`;
@@ -894,7 +899,7 @@ documentsRoute.get('/:id/pdf', requireAnyPermission(['quotes.view', 'invoices.vi
   return new Response(new Uint8Array(pdfBytes), {
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${filename}"`,
+      'Content-Disposition': `${disposition}; filename="${filename}"`,
       'Cache-Control': 'private, max-age=300',
     },
   });
