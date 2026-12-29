@@ -1,0 +1,25 @@
+# Neon Postgres connection string
+DATABASE_URL=postgresql://user:password@ep-example.region.aws.neon.tech/neondb?sslmode=require
+
+# Clerk authentication
+CLERK_SECRET_KEY=sk_test_replace_me
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_replace_me
+
+# Initial Owner bootstrap & local development bypass
+OWNER_BOOTSTRAP_EMAIL=owner@avunor.studio
+DEV_BYPASS_AUTH=false
+
+# Google OAuth (Drive / Calendar / Gemini integrations)
+GOOGLE_OAUTH_CLIENT_ID=replace_me.apps.googleusercontent.com
+GOOGLE_OAUTH_CLIENT_SECRET=replace_me
+GOOGLE_OAUTH_REDIRECT_URI=http://localhost:5173/api/oauth/google/callback
+OAUTH_ENCRYPTION_KEY=replace_with_32_byte_base64_key
+
+# Resend email delivery
+RESEND_API_KEY=re_replace_me
+EMAIL_FROM=Avunor Studio <ops@avunor.studio>
+
+# WhatsApp Cloud API alerts
+WHATSAPP_PHONE_NUMBER_ID=replace_me
+WHATSAPP_ACCESS_TOKEN=replace_me
+WHATSAPP_TEMPLATE_NAME=studio_alert

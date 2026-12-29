@@ -1,0 +1,537 @@
+import {
+  bigint,
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+// ---------------------------------------------------------------------------
+// 1. Identity & Discord-style RBAC
+// ---------------------------------------------------------------------------
+
+export const teamMembers = pgTable(
+  'team_members',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    clerkUserId: text('clerk_user_id').unique(),
+    email: text('email').notNull().unique(),
+    fullName: text('full_name').notNull(),
+    avatarUrl: text('avatar_url'),
+    title: text('title'),
+    status: text('status').notNull().default('invited'), // active | invited | suspended
+    isOwner: boolean('is_owner').notNull().default(false),
+    allowOverrides: jsonb('allow_overrides').$type<string[]>().notNull().default([]),
+    denyOverrides: jsonb('deny_overrides').$type<string[]>().notNull().default([]),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('team_members_status_idx').on(table.status),
+  ],
+);
+
+export const roles = pgTable(
+  'roles',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    name: text('name').notNull().unique(),
+    description: text('description'),
+    color: text('color').notNull().default('#52525b'),
+    position: integer('position').notNull().default(0),
+    isSystem: boolean('is_system').notNull().default(false),
+    allowPermissions: jsonb('allow_permissions').$type<string[]>().notNull().default([]),
+    denyPermissions: jsonb('deny_permissions').$type<string[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('roles_position_idx').on(table.position),
+  ],
+);
+
+export const memberRoles = pgTable(
+  'member_roles',
+  {
+    memberId: uuid('member_id')
+      .notNull()
+      .references(() => teamMembers.id, { onDelete: 'cascade' }),
+    roleId: uuid('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'cascade' }),
+    assignedBy: uuid('assigned_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.memberId, table.roleId] }),
+    index('member_roles_role_id_idx').on(table.roleId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 2. Studio Settings & Integrations
+// ---------------------------------------------------------------------------
+
+export const studioSettings = pgTable('studio_settings', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  studioName: text('studio_name').notNull().default('Avunor Studio'),
+  legalName: text('legal_name'),
+  email: text('email'),
+  phone: text('phone'),
+  website: text('website'),
+  address: text('address'),
+  gstin: text('gstin'),
+  pan: text('pan'),
+  stateCode: text('state_code'),
+  defaultCurrency: text('default_currency').notNull().default('INR'),
+  defaultTaxRateBps: integer('default_tax_rate_bps').notNull().default(1800),
+  invoicePrefix: text('invoice_prefix').notNull().default('INV'),
+  quotePrefix: text('quote_prefix').notNull().default('QT'),
+  contractPrefix: text('contract_prefix').notNull().default('CTR'),
+  defaultPaymentTerms: text('default_payment_terms'),
+  defaultNotes: text('default_notes'),
+  bankAccountName: text('bank_account_name'),
+  bankName: text('bank_name'),
+  bankAccountNumber: text('bank_account_number'),
+  bankIfsc: text('bank_ifsc'),
+  upiId: text('upi_id'),
+  logoR2Key: text('logo_r2_key'),
+  renewalAlertDays: jsonb('renewal_alert_days').$type<number[]>().notNull().default([30, 14, 7, 1]),
+  invoiceReminderDays: jsonb('invoice_reminder_days').$type<number[]>().notNull().default([7, 0, -3, -7]),
+  whatsappAlertsEnabled: boolean('whatsapp_alerts_enabled').notNull().default(false),
+  emailAlertsEnabled: boolean('email_alerts_enabled').notNull().default(true),
+  whatsappRecipient: text('whatsapp_recipient'),
+  alertEmailRecipient: text('alert_email_recipient'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const oauthConnections = pgTable(
+  'oauth_connections',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    provider: text('provider').notNull(), // google_drive | google_calendar | etc.
+    memberId: uuid('member_id').references(() => teamMembers.id, { onDelete: 'set null' }),
+    accountEmail: text('account_email'),
+    scopes: jsonb('scopes').$type<string[]>().notNull().default([]),
+    encryptedAccessToken: text('encrypted_access_token').notNull(),
+    encryptedRefreshToken: text('encrypted_refresh_token'),
+    tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('oauth_connections_provider_idx').on(table.provider),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 3. Clients, Projects, Milestones & Renewals
+// ---------------------------------------------------------------------------
+
+export const clients = pgTable(
+  'clients',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    name: text('name').notNull(),
+    companyName: text('company_name'),
+    email: text('email'),
+    phone: text('phone'),
+    whatsapp: text('whatsapp'),
+    billingAddress: text('billing_address'),
+    gstin: text('gstin'),
+    pan: text('pan'),
+    stateCode: text('state_code'),
+    currency: text('currency').notNull().default('INR'),
+    notes: text('notes'),
+    isArchived: boolean('is_archived').notNull().default(false),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('clients_archived_name_idx').on(table.isArchived, table.name),
+  ],
+);
+
+export const projects = pgTable(
+  'projects',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clients.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    code: text('code').unique(),
+    description: text('description'),
+    status: text('status').notNull().default('planned'), // planned | active | on_hold | completed | archived
+    billingType: text('billing_type').notNull().default('fixed'), // fixed | milestone | retainer | hourly
+    budgetPaise: bigint('budget_paise', { mode: 'number' }).notNull().default(0),
+    currency: text('currency').notNull().default('INR'),
+    startDate: date('start_date'),
+    dueDate: date('due_date'),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    driveFolderId: text('drive_folder_id'),
+    driveFolderUrl: text('drive_folder_url'),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('projects_client_id_idx').on(table.clientId),
+    index('projects_status_idx').on(table.status),
+  ],
+);
+
+export const projectMembers = pgTable(
+  'project_members',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    memberId: uuid('member_id')
+      .notNull()
+      .references(() => teamMembers.id, { onDelete: 'cascade' }),
+    projectRole: text('project_role').notNull().default('contributor'),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.memberId] }),
+    index('project_members_member_id_idx').on(table.memberId),
+  ],
+);
+
+export const projectMilestones = pgTable(
+  'project_milestones',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description'),
+    status: text('status').notNull().default('pending'), // pending | in_progress | completed | blocked
+    amountPaise: bigint('amount_paise', { mode: 'number' }),
+    dueDate: date('due_date'),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('project_milestones_project_sort_idx').on(table.projectId, table.sortOrder),
+  ],
+);
+
+export const renewalsAssets = pgTable(
+  'renewals_assets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    category: text('category').notNull().default('domain'), // domain | hosting | ssl | saas | email | license | other
+    provider: text('provider'),
+    identifier: text('identifier'),
+    costPaise: bigint('cost_paise', { mode: 'number' }).notNull().default(0),
+    chargePaise: bigint('charge_paise', { mode: 'number' }),
+    currency: text('currency').notNull().default('INR'),
+    billingCycleMonths: integer('billing_cycle_months').notNull().default(12),
+    renewsAt: date('renews_at').notNull(),
+    autoRenew: boolean('auto_renew').notNull().default(false),
+    ownerResponsible: text('owner_responsible').notNull().default('studio'), // studio | client
+    status: text('status').notNull().default('active'), // active | expiring_soon | expired | cancelled
+    notes: text('notes'),
+    lastAlertedAt: timestamp('last_alerted_at', { withTimezone: true }),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('renewals_assets_renews_at_idx').on(table.renewsAt),
+    index('renewals_assets_client_id_idx').on(table.clientId),
+    index('renewals_assets_project_id_idx').on(table.projectId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 4. Financial Documents, Payments, Expenses, Contracts & Sequences
+// ---------------------------------------------------------------------------
+
+export const documentSequences = pgTable(
+  'document_sequences',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    docType: text('doc_type').notNull(), // quote | invoice | contract
+    fiscalYear: text('fiscal_year').notNull(), // e.g. 2026-27
+    prefix: text('prefix').notNull(),
+    lastNumber: integer('last_number').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('document_sequences_type_fy_idx').on(table.docType, table.fiscalYear),
+  ],
+);
+
+export const documents = pgTable(
+  'documents',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    type: text('type').notNull(), // quote | invoice
+    docNumber: text('doc_number').notNull().unique(),
+    status: text('status').notNull().default('draft'),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clients.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    convertedFromQuoteId: uuid('converted_from_quote_id'),
+    title: text('title'),
+    currency: text('currency').notNull().default('INR'),
+    issueDate: date('issue_date').notNull(),
+    dueDate: date('due_date'),
+    validUntil: date('valid_until'),
+    isInterstate: boolean('is_interstate').notNull().default(false),
+    subtotalPaise: bigint('subtotal_paise', { mode: 'number' }).notNull().default(0),
+    discountPaise: bigint('discount_paise', { mode: 'number' }).notNull().default(0),
+    cgstPaise: bigint('cgst_paise', { mode: 'number' }).notNull().default(0),
+    sgstPaise: bigint('sgst_paise', { mode: 'number' }).notNull().default(0),
+    igstPaise: bigint('igst_paise', { mode: 'number' }).notNull().default(0),
+    taxTotalPaise: bigint('tax_total_paise', { mode: 'number' }).notNull().default(0),
+    totalPaise: bigint('total_paise', { mode: 'number' }).notNull().default(0),
+    amountPaidPaise: bigint('amount_paid_paise', { mode: 'number' }).notNull().default(0),
+    notes: text('notes'),
+    terms: text('terms'),
+    shareToken: text('share_token').notNull().unique(),
+    pdfR2Key: text('pdf_r2_key'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    viewedAt: timestamp('viewed_at', { withTimezone: true }),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('documents_status_due_date_idx').on(table.status, table.dueDate),
+    index('documents_client_id_idx').on(table.clientId),
+    index('documents_project_id_idx').on(table.projectId),
+  ],
+);
+
+export const documentItems = pgTable(
+  'document_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    description: text('description').notNull(),
+    hsnSac: text('hsn_sac'),
+    quantity: numeric('quantity', { precision: 12, scale: 3 }).notNull().default('1'),
+    unit: text('unit').notNull().default('unit'),
+    unitPricePaise: bigint('unit_price_paise', { mode: 'number' }).notNull().default(0),
+    taxRateBps: integer('tax_rate_bps').notNull().default(1800),
+    lineSubtotalPaise: bigint('line_subtotal_paise', { mode: 'number' }).notNull().default(0),
+    lineTaxPaise: bigint('line_tax_paise', { mode: 'number' }).notNull().default(0),
+    lineTotalPaise: bigint('line_total_paise', { mode: 'number' }).notNull().default(0),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (table) => [
+    index('document_items_document_sort_idx').on(table.documentId, table.sortOrder),
+  ],
+);
+
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
+    method: text('method').notNull().default('bank_transfer'),
+    reference: text('reference'),
+    paidAt: date('paid_at').notNull(),
+    notes: text('notes'),
+    recordedBy: uuid('recorded_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('payments_document_id_idx').on(table.documentId),
+    index('payments_paid_at_idx').on(table.paidAt),
+  ],
+);
+
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    category: text('category').notNull(),
+    vendor: text('vendor'),
+    description: text('description').notNull(),
+    amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
+    taxPaise: bigint('tax_paise', { mode: 'number' }).notNull().default(0),
+    currency: text('currency').notNull().default('INR'),
+    expenseDate: date('expense_date').notNull(),
+    isReimbursable: boolean('is_reimbursable').notNull().default(false),
+    receiptR2Key: text('receipt_r2_key'),
+    notes: text('notes'),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('expenses_expense_date_idx').on(table.expenseDate),
+    index('expenses_project_id_idx').on(table.projectId),
+  ],
+);
+
+export const contracts = pgTable(
+  'contracts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    contractNumber: text('contract_number').notNull().unique(),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clients.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    bodyMarkdown: text('body_markdown').notNull(),
+    status: text('status').notNull().default('draft'), // draft | sent | viewed | signed | expired | void
+    valuePaise: bigint('value_paise', { mode: 'number' }),
+    currency: text('currency').notNull().default('INR'),
+    effectiveDate: date('effective_date'),
+    expiresAt: date('expires_at'),
+    shareToken: text('share_token').notNull().unique(),
+    signedByName: text('signed_by_name'),
+    signedByEmail: text('signed_by_email'),
+    signedAt: timestamp('signed_at', { withTimezone: true }),
+    signatureIp: text('signature_ip'),
+    pdfR2Key: text('pdf_r2_key'),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('contracts_client_id_idx').on(table.clientId),
+    index('contracts_status_idx').on(table.status),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 5. AI Ops Agent Threads, Messages & Human-in-the-Loop Approvals
+// ---------------------------------------------------------------------------
+
+export const agentThreads = pgTable(
+  'agent_threads',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    memberId: uuid('member_id')
+      .notNull()
+      .references(() => teamMembers.id, { onDelete: 'cascade' }),
+    title: text('title').notNull().default('New conversation'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('agent_threads_member_updated_idx').on(table.memberId, table.updatedAt),
+  ],
+);
+
+export const agentMessages = pgTable(
+  'agent_messages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => agentThreads.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(), // user | assistant | system | tool
+    content: text('content').notNull(),
+    toolCallsJson: jsonb('tool_calls_json'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('agent_messages_thread_created_idx').on(table.threadId, table.createdAt),
+  ],
+);
+
+export const agentToolApprovals = pgTable(
+  'agent_tool_approvals',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => agentThreads.id, { onDelete: 'cascade' }),
+    messageId: uuid('message_id').references(() => agentMessages.id, { onDelete: 'set null' }),
+    requestedBy: uuid('requested_by')
+      .notNull()
+      .references(() => teamMembers.id, { onDelete: 'cascade' }),
+    toolName: text('tool_name').notNull(),
+    summary: text('summary').notNull(),
+    argsJson: jsonb('args_json').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status').notNull().default('pending'), // pending | approved | rejected | executed | failed
+    reviewedBy: uuid('reviewed_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    resultJson: jsonb('result_json'),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('agent_tool_approvals_status_created_idx').on(table.status, table.createdAt),
+    index('agent_tool_approvals_thread_id_idx').on(table.threadId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 6. Alerts & Audit Logs
+// ---------------------------------------------------------------------------
+
+export const alertLogs = pgTable(
+  'alert_logs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    alertKey: text('alert_key').notNull().unique(), // idempotency key e.g. renewal:<id>:7d
+    channel: text('channel').notNull(), // email | whatsapp
+    entityType: text('entity_type').notNull(), // renewal | invoice
+    entityId: uuid('entity_id').notNull(),
+    recipient: text('recipient').notNull(),
+    subject: text('subject'),
+    status: text('status').notNull().default('sent'), // sent | failed | skipped
+    errorMessage: text('error_message'),
+    payloadJson: jsonb('payload_json').$type<Record<string, unknown>>(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('alert_logs_entity_idx').on(table.entityType, table.entityId),
+  ],
+);
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    actorMemberId: uuid('actor_member_id').references(() => teamMembers.id, { onDelete: 'set null' }),
+    actorEmail: text('actor_email'),
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id'),
+    summary: text('summary').notNull(),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>(),
+    ipAddress: text('ip_address'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('audit_logs_entity_idx').on(table.entityType, table.entityId),
+    index('audit_logs_created_at_idx').on(table.createdAt),
+  ],
+);

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-canvas: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-line: #e5e5e0;
+  --color-ink: #111827;
+  --color-ink-muted: #52525b;
+  --color-ink-action: #18181b;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #f7f7f5;
+    color: #111827;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-heading {
+  letter-spacing: -0.025em;
+}
+
+.studio-num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+}
+
+.studio-card {
+  background-color: #ffffff;
+  border: 1px solid #e5e5e0;
+  border-radius: 10px;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+}

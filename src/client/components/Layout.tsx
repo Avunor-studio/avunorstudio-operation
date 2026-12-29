@@ -1,0 +1,265 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import {
+  FileSignature,
+  FileText,
+  FolderKanban,
+  LayoutDashboard,
+  Menu,
+  ReceiptIndianRupee,
+  RefreshCw,
+  Settings,
+  Shield,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
+import type { PermissionKey } from '../../shared/permissions';
+import { usePermissions } from '../context/AuthContext';
+import { AgentDrawer } from './AgentDrawer';
+import { cn } from './Ui';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  anyOf?: readonly PermissionKey[];
+}
+
+const NAV_ITEMS: readonly NavItem[] = [
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/clients', label: 'Clients', icon: Users, anyOf: ['clients.view'] },
+  {
+    to: '/projects',
+    label: 'Projects',
+    icon: FolderKanban,
+    anyOf: ['projects.view_all', 'projects.view_assigned'],
+  },
+  {
+    to: '/documents',
+    label: 'Quotes & Invoices',
+    icon: FileText,
+    anyOf: ['quotes.view', 'invoices.view'],
+  },
+  { to: '/renewals', label: 'Renewals', icon: RefreshCw, anyOf: ['renewals.view'] },
+  { to: '/expenses', label: 'Expenses', icon: ReceiptIndianRupee, anyOf: ['expenses.view'] },
+  { to: '/contracts', label: 'Contracts', icon: FileSignature, anyOf: ['contracts.view'] },
+  {
+    to: '/roles',
+    label: 'Roles & Access',
+    icon: Shield,
+    anyOf: ['roles.manage', 'members.manage'],
+  },
+  { to: '/settings', label: 'Settings', icon: Settings, anyOf: ['settings.manage'] },
+];
+
+const DEV_ROLE_OPTIONS = [
+  'Owner',
+  'Admin',
+  'Accountant',
+  'Project Manager',
+  'Developer / Designer',
+  'Contractor',
+] as const;
+
+export function Layout({ children }: { children: ReactNode }) {
+  const { me, can, canAny, devRole, setDevRole } = usePermissions();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const location = useLocation();
+
+  const canUseAgent = can('agent.use');
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!canUseAgent) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setAgentOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canUseAgent]);
+
+  const visibleNav = NAV_ITEMS.filter((item) => !item.anyOf || canAny(item.anyOf));
+  const roleBadges = me?.member.roles
+    ? [...me.member.roles].sort((a, b) => b.position - a.position)
+    : [];
+
+  const availableDevRoles = me?.roles?.length
+    ? [...me.roles].sort((a, b) => b.position - a.position).map((r) => r.name)
+    : [...DEV_ROLE_OPTIONS];
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-white">
+      <div className="flex h-14 items-center justify-between border-b border-[#E5E5E0] px-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#18181B] text-xs font-semibold text-white">
+            A
+          </div>
+          <div className="leading-tight">
+            <p className="studio-heading text-sm font-semibold text-[#111827]">Avunor Studio</p>
+            <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#71717A]">
+              Operations
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(false)}
+          className="rounded-md p-1 text-[#52525B] hover:bg-[#F4F4F1] lg:hidden"
+          aria-label="Close navigation"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3" aria-label="Primary navigation">
+        {visibleNav.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-[13px] font-medium transition-colors',
+                  isActive
+                    ? 'bg-[#18181B] text-white'
+                    : 'text-[#3F3F46] hover:bg-[#F4F4F1] hover:text-[#111827]',
+                )
+              }
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-[#E5E5E0] px-4 py-3">
+        <p className="truncate text-xs font-medium text-[#111827]">
+          {me?.member.fullName ?? 'Studio Member'}
+        </p>
+        <p className="truncate text-[11px] text-[#71717A]">{me?.member.email ?? ''}</p>
+        <div className="mt-2 flex flex-wrap gap-1">
+          {roleBadges.slice(0, 3).map((role) => (
+            <span
+              key={role.id}
+              className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E0] bg-[#F7F7F5] px-2 py-0.5 text-[10px] font-medium text-[#27272A]"
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: role.color }}
+              />
+              {role.name}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[#F7F7F5] text-[#111827]">
+      {/* Desktop Sidebar */}
+      <aside className="hidden w-[232px] shrink-0 border-r border-[#E5E5E0] lg:sticky lg:top-0 lg:block lg:h-screen">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {sidebarOpen ? (
+        <div className="fixed inset-0 z-40 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-[#111827]/30"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 h-full w-[256px] border-r border-[#E5E5E0] shadow-xl">
+            {sidebarContent}
+          </aside>
+        </div>
+      ) : null}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E5E5E0] bg-white/95 px-4 backdrop-blur sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-md p-1.5 text-[#3F3F46] hover:bg-[#F4F4F1] lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="hidden min-w-0 items-center gap-2 sm:flex">
+              <span className="truncate text-sm font-medium text-[#111827]">
+                {me?.member.fullName ?? 'Loading…'}
+              </span>
+              {roleBadges.map((role) => (
+                <span
+                  key={role.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E0] bg-[#F7F7F5] px-2 py-0.5 text-[11px] font-medium text-[#27272A]"
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: role.color }}
+                  />
+                  {role.name}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {me?.devBypass ? (
+              <div className="flex items-center gap-1.5 rounded-[7px] border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1">
+                <span className="hidden text-[10px] font-semibold uppercase tracking-[0.06em] text-[#92400E] md:inline">
+                  Dev Role
+                </span>
+                <select
+                  aria-label="Switch dev role"
+                  value={devRole ?? roleBadges[0]?.name ?? 'Owner'}
+                  onChange={(e) => setDevRole(e.target.value)}
+                  className="h-6 rounded border border-[#FCD34D] bg-white px-1.5 text-xs font-medium text-[#111827] focus:outline-none"
+                >
+                  {availableDevRoles.map((roleName) => (
+                    <option key={roleName} value={roleName}>
+                      {roleName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            {canUseAgent ? (
+              <button
+                type="button"
+                onClick={() => setAgentOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#E5E5E0] bg-[#18181B] px-3 text-xs font-medium text-white transition-colors hover:bg-[#27272A]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>AI Ops Agent</span>
+                <kbd className="ml-1 hidden rounded border border-white/20 px-1 py-0.5 font-mono text-[10px] text-white/80 sm:inline">
+                  ⌘K
+                </kbd>
+              </button>
+            ) : null}
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 sm:px-6">
+          {children}
+        </main>
+      </div>
+
+      {canUseAgent ? <AgentDrawer open={agentOpen} onClose={() => setAgentOpen(false)} /> : null}
+    </div>
+  );
+}

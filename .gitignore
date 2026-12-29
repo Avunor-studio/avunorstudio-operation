@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.wrangler/
+.vercel/
+
+# Environment & secrets
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+
+# Generated types (regenerated via cf-typegen)
+# Uncomment if you prefer not to commit generated types:
+# worker-configuration.d.ts
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
