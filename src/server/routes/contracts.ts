@@ -2,6 +2,7 @@ import { desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type {
+  AiProvider,
   ClientDTO,
   ContractDTO,
   ContractStatus,
@@ -83,6 +84,8 @@ function mapStudioSettings(row: typeof studioSettings.$inferSelect): StudioSetti
     emailAlertsEnabled: row.emailAlertsEnabled,
     whatsappRecipient: row.whatsappRecipient,
     alertEmailRecipient: row.alertEmailRecipient,
+    aiProvider: (row.aiProvider === 'google' ? 'google' : 'openai') as AiProvider,
+    aiModel: row.aiModel,
     updatedAt: row.updatedAt.toISOString(),
   };
 }

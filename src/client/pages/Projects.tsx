@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
   Circle,
+  ExternalLink,
+  GitBranch,
+  Globe,
+  KanbanSquare,
   Loader2,
+  Minus,
+  Monitor,
+  PenTool,
   Plus,
   Trash2,
   Users,
@@ -54,6 +62,12 @@ interface ProjectForm {
   currency: CurrencyCode;
   startDate: string;
   dueDate: string;
+  revisionsIncluded: string;
+  revisionsUsed: string;
+  figmaUrl: string;
+  repoUrl: string;
+  stagingUrl: string;
+  liveUrl: string;
 }
 
 const EMPTY_FORM: ProjectForm = {
@@ -67,6 +81,12 @@ const EMPTY_FORM: ProjectForm = {
   currency: 'INR',
   startDate: '',
   dueDate: '',
+  revisionsIncluded: '3',
+  revisionsUsed: '0',
+  figmaUrl: '',
+  repoUrl: '',
+  stagingUrl: '',
+  liveUrl: '',
 };
 
 export function ProjectsPage() {
@@ -93,6 +113,7 @@ export function ProjectsPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
+  const [revisionUpdatingId, setRevisionUpdatingId] = useState<string | null>(null);
   const [newMilestone, setNewMilestone] = useState({ title: '', amountRupees: '', dueDate: '' });
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
 
@@ -186,6 +207,12 @@ export function ProjectsPage() {
       currency: project.currency,
       startDate: toDateInputValue(project.startDate),
       dueDate: toDateInputValue(project.dueDate),
+      revisionsIncluded: String(project.revisionsIncluded ?? 3),
+      revisionsUsed: String(project.revisionsUsed ?? 0),
+      figmaUrl: project.figmaUrl ?? '',
+      repoUrl: project.repoUrl ?? '',
+      stagingUrl: project.stagingUrl ?? '',
+      liveUrl: project.liveUrl ?? '',
     });
     setModalOpen(true);
   };
@@ -194,6 +221,8 @@ export function ProjectsPage() {
     if (!form.name.trim() || !form.clientId) return;
     setSaving(true);
     setError(null);
+    const parsedIncluded = Number.parseInt(form.revisionsIncluded, 10);
+    const parsedUsed = Number.parseInt(form.revisionsUsed, 10);
     const payload = {
       clientId: form.clientId,
       name: form.name.trim(),
@@ -205,6 +234,12 @@ export function ProjectsPage() {
       currency: form.currency,
       startDate: form.startDate || null,
       dueDate: form.dueDate || null,
+      revisionsIncluded: Number.isFinite(parsedIncluded) ? Math.max(0, parsedIncluded) : 3,
+      revisionsUsed: Number.isFinite(parsedUsed) ? Math.max(0, parsedUsed) : 0,
+      figmaUrl: form.figmaUrl.trim() || null,
+      repoUrl: form.repoUrl.trim() || null,
+      stagingUrl: form.stagingUrl.trim() || null,
+      liveUrl: form.liveUrl.trim() || null,
     };
     try {
       if (editing) {
@@ -241,6 +276,30 @@ export function ProjectsPage() {
       setError(err instanceof Error ? err.message : 'Unable to update project status.');
     } finally {
       setStatusUpdatingId(null);
+    }
+  };
+
+  const handleAdjustRevisions = async (project: ProjectDTO, delta: number) => {
+    const currentUsed = project.revisionsUsed ?? 0;
+    const nextUsed = Math.max(0, currentUsed + delta);
+    if (nextUsed === currentUsed) return;
+
+    const snapshot = projects;
+    setRevisionUpdatingId(project.id);
+    setError(null);
+    setProjects((prev) =>
+      prev.map((p) => (p.id === project.id ? { ...p, revisionsUsed: nextUsed } : p)),
+    );
+    try {
+      await apiFetch(`/api/v1/projects/${project.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ revisionsUsed: nextUsed }),
+      });
+    } catch (err) {
+      setProjects(snapshot);
+      setError(err instanceof Error ? err.message : 'Unable to update revisions counter.');
+    } finally {
+      setRevisionUpdatingId(null);
     }
   };
 
@@ -684,6 +743,154 @@ export function ProjectsPage() {
                 </p>
               ) : null}
 
+              {/* Revisions Counter Card */}
+              {(() => {
+                const used = selectedProject.revisionsUsed ?? 0;
+                const included = selectedProject.revisionsIncluded ?? 3;
+                const overScope = used > included;
+                const atLimit = used === included && included > 0;
+                const pct = included > 0 ? Math.min(100, Math.round((used / included) * 100)) : used > 0 ? 100 : 0;
+                const canUpdateRevisions = canEdit;
+                const isUpdatingRev = revisionUpdatingId === selectedProject.id;
+
+                return (
+                  <div className="rounded-[10px] border border-[#E5E5E0] bg-[#FAFAF8] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#52525B]">
+                            Revisions
+                          </h3>
+                          {overScope ? (
+                            <Badge tone="crimson">Over scope</Badge>
+                          ) : atLimit ? (
+                            <Badge tone="amber">At limit</Badge>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-sm font-semibold tabular-nums text-[#111827]">
+                          {used} / {included}{' '}
+                          <span className="text-xs font-normal text-[#52525B]">used</span>
+                        </p>
+                      </div>
+
+                      {canUpdateRevisions ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isUpdatingRev || used <= 0}
+                            onClick={() => void handleAdjustRevisions(selectedProject, -1)}
+                            aria-label="Decrease revisions used"
+                            className="flex h-10 w-10 items-center justify-center rounded-[7px] border border-[#D4D4CE] bg-white text-[#111827] transition-colors hover:bg-[#F4F4F1] disabled:cursor-not-allowed disabled:opacity-40 sm:h-8 sm:w-8"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isUpdatingRev}
+                            onClick={() => void handleAdjustRevisions(selectedProject, 1)}
+                            aria-label="Increase revisions used"
+                            className="flex h-10 w-10 items-center justify-center rounded-[7px] border border-[#18181B] bg-[#18181B] text-white transition-colors hover:bg-[#27272A] disabled:cursor-not-allowed disabled:opacity-50 sm:h-8 sm:w-8"
+                          >
+                            {isUpdatingRev ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Plus className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E5E5E0]">
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all',
+                          overScope ? 'bg-[#DC2626]' : atLimit ? 'bg-[#D97706]' : 'bg-[#18181B]',
+                        )}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Project Links Bar */}
+              <div>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#52525B]">
+                  Project Links
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to={`/tasks?projectId=${encodeURIComponent(selectedProject.id)}`}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] border border-[#18181B] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#27272A] sm:min-h-[32px]"
+                  >
+                    <KanbanSquare className="h-3.5 w-3.5" />
+                    Open Kanban Board →
+                  </Link>
+
+                  {selectedProject.figmaUrl ? (
+                    <a
+                      href={selectedProject.figmaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] border border-[#E5E5E0] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F7F7F5] sm:min-h-[32px]"
+                    >
+                      <PenTool className="h-3.5 w-3.5 text-[#52525B]" />
+                      Figma
+                      <ExternalLink className="h-3 w-3 text-[#A1A1AA]" />
+                    </a>
+                  ) : null}
+
+                  {selectedProject.repoUrl ? (
+                    <a
+                      href={selectedProject.repoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] border border-[#E5E5E0] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F7F7F5] sm:min-h-[32px]"
+                    >
+                      <GitBranch className="h-3.5 w-3.5 text-[#52525B]" />
+                      GitHub / Repo
+                      <ExternalLink className="h-3 w-3 text-[#A1A1AA]" />
+                    </a>
+                  ) : null}
+
+                  {selectedProject.stagingUrl ? (
+                    <a
+                      href={selectedProject.stagingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] border border-[#E5E5E0] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F7F7F5] sm:min-h-[32px]"
+                    >
+                      <Monitor className="h-3.5 w-3.5 text-[#52525B]" />
+                      Staging
+                      <ExternalLink className="h-3 w-3 text-[#A1A1AA]" />
+                    </a>
+                  ) : null}
+
+                  {selectedProject.liveUrl ? (
+                    <a
+                      href={selectedProject.liveUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-medium text-[#065F46] transition-colors hover:bg-[#D1FAE5] sm:min-h-[32px]"
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      Live Site
+                      <ExternalLink className="h-3 w-3 opacity-70" />
+                    </a>
+                  ) : null}
+                </div>
+                {!selectedProject.figmaUrl &&
+                !selectedProject.repoUrl &&
+                !selectedProject.stagingUrl &&
+                !selectedProject.liveUrl &&
+                canEdit ? (
+                  <p className="mt-2 text-[11px] text-[#71717A]">
+                    Add Figma, Repo, Staging, or Live URLs from Edit Project.
+                  </p>
+                ) : null}
+              </div>
+
               {/* Milestones */}
               <div>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#52525B]">
@@ -957,6 +1164,55 @@ export function ProjectsPage() {
             value={form.dueDate}
             onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
           />
+          <Input
+            label="Revisions Included"
+            type="number"
+            min="0"
+            value={form.revisionsIncluded}
+            onChange={(e) => setForm({ ...form, revisionsIncluded: e.target.value })}
+          />
+          <Input
+            label="Revisions Used"
+            type="number"
+            min="0"
+            value={form.revisionsUsed}
+            onChange={(e) => setForm({ ...form, revisionsUsed: e.target.value })}
+          />
+          <div className="sm:col-span-2 border-t border-[#E5E5E0] pt-2">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#52525B]">
+              Project Links
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input
+                label="Figma URL"
+                type="url"
+                placeholder="https://figma.com/design/..."
+                value={form.figmaUrl}
+                onChange={(e) => setForm({ ...form, figmaUrl: e.target.value })}
+              />
+              <Input
+                label="GitHub / Repo URL"
+                type="url"
+                placeholder="https://github.com/..."
+                value={form.repoUrl}
+                onChange={(e) => setForm({ ...form, repoUrl: e.target.value })}
+              />
+              <Input
+                label="Staging URL"
+                type="url"
+                placeholder="https://staging.example.com"
+                value={form.stagingUrl}
+                onChange={(e) => setForm({ ...form, stagingUrl: e.target.value })}
+              />
+              <Input
+                label="Live Site URL"
+                type="url"
+                placeholder="https://example.com"
+                value={form.liveUrl}
+                onChange={(e) => setForm({ ...form, liveUrl: e.target.value })}
+              />
+            </div>
+          </div>
           <div className="sm:col-span-2">
             <Textarea
               label="Description"

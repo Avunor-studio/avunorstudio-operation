@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { hasPermission } from '../../shared/permissions.js';
 import type {
+  AiProvider,
   ClientDTO,
   CurrencyCode,
   DocumentDTO,
@@ -214,6 +215,8 @@ function toStudioSettingsDTO(row: typeof studioSettings.$inferSelect | undefined
     emailAlertsEnabled: row?.emailAlertsEnabled ?? true,
     whatsappRecipient: row?.whatsappRecipient ?? null,
     alertEmailRecipient: row?.alertEmailRecipient ?? null,
+    aiProvider: (row?.aiProvider === 'google' ? 'google' : 'openai') as AiProvider,
+    aiModel: row?.aiModel ?? null,
     updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : new Date().toISOString(),
   };
 }

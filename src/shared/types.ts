@@ -12,6 +12,14 @@ export type PaymentMethod = 'bank_transfer' | 'upi' | 'card' | 'cash' | 'cheque'
 export type ContractStatus = 'draft' | 'sent' | 'viewed' | 'signed' | 'expired' | 'void';
 export type AgentApprovalStatus = 'pending' | 'approved' | 'rejected' | 'executed' | 'failed';
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
+export type AiProvider = 'openai' | 'google';
+export type TaskColumnStatus = 'todo' | 'in_progress' | 'client_review' | 'done';
+export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type SocialPlatform = 'youtube' | 'instagram';
+export type SocialMediaType = 'video' | 'short' | 'reel' | 'post';
+export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'uploading' | 'published' | 'failed';
+export type SocialChannelStatus = 'connected' | 'expired' | 'disconnected';
+export type YouTubePrivacyStatus = 'public' | 'unlisted' | 'private';
 
 export interface RoleDTO {
   id: string;
@@ -105,6 +113,12 @@ export interface ProjectDTO {
   completedAt: string | null;
   driveFolderId: string | null;
   driveFolderUrl: string | null;
+  revisionsIncluded: number;
+  revisionsUsed: number;
+  figmaUrl: string | null;
+  repoUrl: string | null;
+  stagingUrl: string | null;
+  liveUrl: string | null;
   members?: Pick<TeamMemberDTO, 'id' | 'fullName' | 'email' | 'avatarUrl' | 'title'>[];
   milestones?: MilestoneDTO[];
   invoicedPaise?: number;
@@ -281,6 +295,8 @@ export interface StudioSettingsDTO {
   emailAlertsEnabled: boolean;
   whatsappRecipient: string | null;
   alertEmailRecipient: string | null;
+  aiProvider: AiProvider;
+  aiModel: string | null;
   updatedAt: string;
 }
 
@@ -415,4 +431,138 @@ export interface PublicContractDTO {
     billingAddress: string | null;
     gstin: string | null;
   };
+}
+
+export interface TaskDTO {
+  id: string;
+  projectId: string;
+  projectName?: string;
+  clientName?: string;
+  title: string;
+  description: string | null;
+  columnStatus: TaskColumnStatus;
+  priority: TaskPriority;
+  assigneeId: string | null;
+  assigneeName?: string | null;
+  assigneeAvatarUrl?: string | null;
+  dueDate: string | null;
+  sortOrder: number;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SocialChannelDTO {
+  id: string;
+  platform: SocialPlatform;
+  externalAccountId: string;
+  clientId: string | null;
+  clientName?: string | null;
+  displayName: string;
+  handle: string | null;
+  avatarUrl: string | null;
+  followersCount: number;
+  totalViewsCount: number;
+  mediaCount: number;
+  status: SocialChannelStatus;
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PendingSocialChannelDTO {
+  platform: SocialPlatform;
+  externalAccountId: string;
+  displayName: string;
+  handle: string | null;
+  avatarUrl: string | null;
+  followersCount: number;
+  totalViewsCount: number;
+  mediaCount: number;
+  alreadyConnected?: boolean;
+}
+
+export interface SocialPostDTO {
+  id: string;
+  channelId: string | null;
+  channelName?: string | null;
+  channelHandle?: string | null;
+  clientId: string | null;
+  projectId: string | null;
+  platform: SocialPlatform;
+  mediaType: SocialMediaType;
+  title: string;
+  caption: string | null;
+  tags: string[];
+  privacyStatus: YouTubePrivacyStatus;
+  shareToFeed: boolean;
+  mediaUrl: string | null;
+  status: SocialPostStatus;
+  scheduledFor: string | null;
+  externalId: string | null;
+  externalUrl: string | null;
+  videoR2Key: string | null;
+  thumbnailUrl: string | null;
+  viewsCount: number;
+  reachCount: number;
+  likesCount: number;
+  commentsCount: number;
+  publishedAt: string | null;
+  lastSyncedAt: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface YouTubeChannelStatsDTO {
+  connected: boolean;
+  channelId?: string | null;
+  title?: string | null;
+  handle?: string | null;
+  thumbnailUrl?: string | null;
+  subscriberCount: number;
+  viewCount: number;
+  videoCount: number;
+  accountEmail?: string | null;
+  configured: boolean;
+}
+
+export interface YouTubeVideoDTO {
+  id: string;
+  title: string;
+  description: string;
+  publishedAt: string;
+  thumbnailUrl: string | null;
+  url: string;
+  privacyStatus: string;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  duration?: string | null;
+}
+
+export interface InstagramProfileStatsDTO {
+  connected: boolean;
+  igUserId?: string | null;
+  username?: string | null;
+  name?: string | null;
+  profilePictureUrl?: string | null;
+  followersCount: number;
+  followsCount: number;
+  mediaCount: number;
+  configured: boolean;
+}
+
+export interface InstagramMediaDTO {
+  id: string;
+  caption: string | null;
+  mediaType: string;
+  mediaProductType: string | null;
+  permalink: string | null;
+  thumbnailUrl: string | null;
+  timestamp: string;
+  viewCount: number;
+  reachCount: number;
+  likeCount: number;
+  commentCount: number;
 }

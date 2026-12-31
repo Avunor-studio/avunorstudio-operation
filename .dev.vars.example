@@ -15,6 +15,25 @@ GOOGLE_OAUTH_CLIENT_SECRET=replace_me
 GOOGLE_OAUTH_REDIRECT_URI=http://localhost:5173/api/oauth/google/callback
 OAUTH_ENCRYPTION_KEY=replace_with_32_byte_base64_key
 
+# OpenAI OAuth / ChatGPT model config
+OPENAI_OAUTH_CLIENT_ID=
+OPENAI_OAUTH_CLIENT_SECRET=
+OPENAI_OAUTH_REDIRECT_URI=http://localhost:5173/api/oauth/openai/callback
+OPENAI_MODEL=gpt-4.1-mini
+
+# YouTube OAuth (optional; falls back to GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET if unset)
+YOUTUBE_OAUTH_CLIENT_ID=
+YOUTUBE_OAUTH_CLIENT_SECRET=
+YOUTUBE_OAUTH_REDIRECT_URI=http://localhost:5173/api/oauth/youtube/callback
+
+# Meta / Instagram Graph API OAuth
+META_APP_ID=
+META_APP_SECRET=
+INSTAGRAM_OAUTH_REDIRECT_URI=http://localhost:5173/api/oauth/instagram/callback
+
+# Optional MCP server API token
+MCP_API_TOKEN=
+
 # Resend email delivery
 RESEND_API_KEY=re_replace_me
 EMAIL_FROM=Avunor Studio <ops@avunor.studio>

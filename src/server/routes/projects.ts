@@ -34,6 +34,24 @@ const billingTypeSchema = z.enum(['fixed', 'milestone', 'retainer', 'hourly']);
 const currencySchema = z.enum(['INR', 'USD', 'EUR', 'GBP']);
 const milestoneStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'blocked']);
 const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const optionalHttpUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (val) => {
+      if (val.length === 0) return true;
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    },
+    { message: 'URL must start with http:// or https://' },
+  )
+  .nullable()
+  .optional();
 
 const createProjectSchema = z.object({
   clientId: z.string().uuid(),
@@ -48,6 +66,12 @@ const createProjectSchema = z.object({
   dueDate: isoDateSchema.nullable().optional(),
   driveFolderId: z.string().trim().max(200).nullable().optional(),
   driveFolderUrl: z.string().trim().url().max(500).nullable().optional().or(z.literal('')),
+  revisionsIncluded: z.number().int().min(0).default(3),
+  revisionsUsed: z.number().int().min(0).default(0),
+  figmaUrl: optionalHttpUrlSchema,
+  repoUrl: optionalHttpUrlSchema,
+  stagingUrl: optionalHttpUrlSchema,
+  liveUrl: optionalHttpUrlSchema,
   memberIds: z.array(z.string().uuid()).optional(),
 });
 
@@ -270,6 +294,12 @@ async function hydrateProjects(
       completedAt: row.completedAt ? row.completedAt.toISOString() : null,
       driveFolderId: row.driveFolderId,
       driveFolderUrl: row.driveFolderUrl,
+      revisionsIncluded: row.revisionsIncluded,
+      revisionsUsed: row.revisionsUsed,
+      figmaUrl: row.figmaUrl,
+      repoUrl: row.repoUrl,
+      stagingUrl: row.stagingUrl,
+      liveUrl: row.liveUrl,
       members: membersByProject.get(row.id) ?? [],
       milestones: milestonesByProject.get(row.id) ?? [],
       ...(showProfit
@@ -401,6 +431,12 @@ projectsRoutes.post('/', requirePermission('projects.create'), async (c) => {
       completedAt: body.status === 'completed' ? new Date() : null,
       driveFolderId: emptyToNull(body.driveFolderId) ?? null,
       driveFolderUrl: emptyToNull(body.driveFolderUrl) ?? null,
+      revisionsIncluded: body.revisionsIncluded,
+      revisionsUsed: body.revisionsUsed,
+      figmaUrl: emptyToNull(body.figmaUrl) ?? null,
+      repoUrl: emptyToNull(body.repoUrl) ?? null,
+      stagingUrl: emptyToNull(body.stagingUrl) ?? null,
+      liveUrl: emptyToNull(body.liveUrl) ?? null,
       createdBy: auth.member.id,
     })
     .returning();
@@ -522,6 +558,16 @@ projectsRoutes.patch('/:id', requirePermission('projects.edit'), async (c) => {
       ...(body.driveFolderUrl !== undefined
         ? { driveFolderUrl: emptyToNull(body.driveFolderUrl) ?? null }
         : {}),
+      ...(body.revisionsIncluded !== undefined
+        ? { revisionsIncluded: body.revisionsIncluded }
+        : {}),
+      ...(body.revisionsUsed !== undefined ? { revisionsUsed: body.revisionsUsed } : {}),
+      ...(body.figmaUrl !== undefined ? { figmaUrl: emptyToNull(body.figmaUrl) ?? null } : {}),
+      ...(body.repoUrl !== undefined ? { repoUrl: emptyToNull(body.repoUrl) ?? null } : {}),
+      ...(body.stagingUrl !== undefined
+        ? { stagingUrl: emptyToNull(body.stagingUrl) ?? null }
+        : {}),
+      ...(body.liveUrl !== undefined ? { liveUrl: emptyToNull(body.liveUrl) ?? null } : {}),
       ...(completedAtUpdate ?? {}),
       updatedAt: new Date(),
     })

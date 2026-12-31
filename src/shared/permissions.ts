@@ -72,6 +72,15 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    id: 'social',
+    label: 'Social & Videos',
+    description: 'Manage YouTube & Instagram analytics, videos, and Reels.',
+    permissions: [
+      { key: 'social.view', label: 'View social & videos', description: 'View YouTube & Instagram analytics, videos, and Reels.' },
+      { key: 'social.publish', label: 'Publish social content', description: 'Connect channels and upload YouTube videos or Instagram Reels.' },
+    ],
+  },
+  {
     id: 'agent',
     label: 'AI Agent',
     description: 'Use the studio operations assistant and approve actions.',
@@ -118,6 +127,8 @@ export const ALL_PERMISSIONS = [
   'profit.view',
   'contracts.view',
   'contracts.manage',
+  'social.view',
+  'social.publish',
   'agent.use',
   'agent.approve_writes',
   'roles.manage',
@@ -210,6 +221,8 @@ export const DEFAULT_ROLE_PRESETS: readonly RolePreset[] = [
       'quotes.manage',
       'invoices.view',
       'contracts.view',
+      'social.view',
+      'social.publish',
       'agent.use',
     ],
     denyPermissions: ['profit.view'],
@@ -224,6 +237,7 @@ export const DEFAULT_ROLE_PRESETS: readonly RolePreset[] = [
       'projects.view_assigned',
       'projects.manage_milestones',
       'renewals.view',
+      'social.view',
       'agent.use',
     ],
     denyPermissions: [

@@ -380,6 +380,8 @@ describe('Env normalization, route UUID validation, and non-GST PDF', () => {
       emailAlertsEnabled: true,
       whatsappRecipient: null,
       alertEmailRecipient: null,
+      aiProvider: 'openai',
+      aiModel: null,
       updatedAt: '2026-12-29T00:00:00.000Z',
     };
     const client: ClientDTO = {

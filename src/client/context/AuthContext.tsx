@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ClerkProvider, SignIn, useAuth } from '@clerk/react';
+import { ClerkProvider, SignIn, useAuth, useClerk } from '@clerk/react';
 import type { PermissionKey } from '../../shared/permissions';
 import type { MeResponse } from '../../shared/types';
 import {
@@ -28,6 +28,7 @@ export interface AuthContextValue {
   devRole: string | null;
   setDevRole: (role: string | null) => void;
   refreshMe: () => Promise<void>;
+  signOut: () => Promise<void>;
   clerkEnabled: boolean;
 }
 
@@ -38,11 +39,13 @@ function CoreAuthStateProvider({
   clerkEnabled,
   authReady,
   isSignedIn,
+  onSignOut,
 }: {
   children: ReactNode;
   clerkEnabled: boolean;
   authReady: boolean;
   isSignedIn: boolean;
+  onSignOut?: () => Promise<void>;
 }) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -79,6 +82,16 @@ function CoreAuthStateProvider({
     setDevRoleState(role);
   }, []);
 
+  const signOut = useCallback(async () => {
+    if (onSignOut) {
+      await onSignOut();
+      return;
+    }
+    setStoredDevRole(null);
+    setDevRoleState(null);
+    window.location.reload();
+  }, [onSignOut]);
+
   const permissionSet = useMemo<ReadonlySet<PermissionKey>>(() => {
     return new Set(me?.permissions ?? []);
   }, [me]);
@@ -111,9 +124,10 @@ function CoreAuthStateProvider({
       devRole,
       setDevRole,
       refreshMe,
+      signOut,
       clerkEnabled,
     }),
-    [me, loading, error, can, canAny, devRole, setDevRole, refreshMe, clerkEnabled],
+    [me, loading, error, can, canAny, devRole, setDevRole, refreshMe, signOut, clerkEnabled],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -121,6 +135,11 @@ function CoreAuthStateProvider({
 
 function ClerkAuthBridge({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { signOut: clerkSignOut } = useClerk();
+
+  const handleSignOut = useCallback(async () => {
+    await clerkSignOut();
+  }, [clerkSignOut]);
 
   useEffect(() => {
     registerTokenGetter(() => getToken());
@@ -157,7 +176,12 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
   }
 
   return (
-    <CoreAuthStateProvider clerkEnabled authReady={isLoaded} isSignedIn={Boolean(isSignedIn)}>
+    <CoreAuthStateProvider
+      clerkEnabled
+      authReady={isLoaded}
+      isSignedIn={Boolean(isSignedIn)}
+      onSignOut={handleSignOut}
+    >
       {children}
     </CoreAuthStateProvider>
   );

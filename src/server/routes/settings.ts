@@ -2,13 +2,19 @@ import { eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import type { CurrencyCode, StudioSettingsDTO } from '../../shared/types.js';
+import type { AiProvider, CurrencyCode, StudioSettingsDTO } from '../../shared/types.js';
 import {
   buildGoogleOAuthUrl,
   disconnectGoogleOAuth,
   exchangeGoogleOAuthCode,
   getGoogleOAuthStatus,
 } from '../agent/oauth.js';
+import {
+  buildOpenAIOAuthUrl,
+  disconnectOpenAIOAuth,
+  exchangeOpenAIOAuthCode,
+  getOpenAIOAuthStatus,
+} from '../agent/openai-oauth.js';
 import type { Database } from '../db/client.js';
 import { contracts, documents, studioSettings } from '../db/schema.js';
 import { writeAuditLog } from '../lib/audit.js';
@@ -23,6 +29,7 @@ import {
 import { sendTestAlerts } from '../services/alerts.js';
 
 const OAUTH_STATE_COOKIE = 'avunor_google_oauth_state';
+const OPENAI_OAUTH_COOKIE = 'avunor_openai_oauth';
 const DEV_COOKIE_KEY = 'dev-oauth-cookie-key';
 
 const currencySchema = z.enum(['INR', 'USD', 'EUR', 'GBP']);
@@ -55,6 +62,8 @@ const updateSettingsSchema = z.object({
   emailAlertsEnabled: z.boolean().optional(),
   whatsappRecipient: z.string().trim().max(40).nullable().optional(),
   alertEmailRecipient: z.string().trim().email().max(255).nullable().optional().or(z.literal('')),
+  aiProvider: z.enum(['openai', 'google']).optional(),
+  aiModel: z.string().trim().max(120).nullable().optional(),
 });
 
 const testAlertSchema = z
@@ -107,6 +116,8 @@ function mapSettingsRow(row: typeof studioSettings.$inferSelect): StudioSettings
     emailAlertsEnabled: row.emailAlertsEnabled,
     whatsappRecipient: row.whatsappRecipient,
     alertEmailRecipient: row.alertEmailRecipient,
+    aiProvider: (row.aiProvider === 'google' ? 'google' : 'openai') as AiProvider,
+    aiModel: row.aiModel,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -137,8 +148,16 @@ function buildSettingsRedirectUrl(env: Env, query: string): string {
   return base ? `${base}/settings${query}` : `/settings${query}`;
 }
 
-function readOAuthStateCookie(c: Context<AppEnv>): string | undefined {
-  const raw = getCookie(c, OAUTH_STATE_COOKIE);
+function isHttpsRequest(c: Context<AppEnv>): boolean {
+  return (
+    (c.env.APP_URL || '').trim().startsWith('https://') ||
+    c.req.header('x-forwarded-proto') === 'https' ||
+    c.req.url.startsWith('https://')
+  );
+}
+
+function readOAuthStateCookie(c: Context<AppEnv>, cookieName: string): string | undefined {
+  const raw = getCookie(c, cookieName);
   if (!raw) return undefined;
   try {
     return raw.includes('%') ? decodeURIComponent(raw) : raw;
@@ -154,7 +173,7 @@ async function handleGoogleOAuthCallback(c: Context<AppEnv>) {
   const oauthError = c.req.query('error');
   const format = c.req.query('format');
 
-  const rawCookie = readOAuthStateCookie(c);
+  const rawCookie = readOAuthStateCookie(c, OAUTH_STATE_COOKIE);
   deleteCookie(c, OAUTH_STATE_COOKIE, { path: '/' });
 
   if (oauthError) {
@@ -236,6 +255,96 @@ async function handleGoogleOAuthCallback(c: Context<AppEnv>) {
 
 export const googleOAuthCallbackRoute = new Hono<AppEnv>();
 googleOAuthCallbackRoute.get('/', handleGoogleOAuthCallback);
+
+async function handleOpenAIOAuthCallback(c: Context<AppEnv>) {
+  const db = c.get('db');
+  const code = c.req.query('code');
+  const state = c.req.query('state');
+  const oauthError = c.req.query('error');
+  const format = c.req.query('format');
+
+  const rawCookie = readOAuthStateCookie(c, OPENAI_OAUTH_COOKIE);
+  deleteCookie(c, OPENAI_OAUTH_COOKIE, { path: '/' });
+
+  if (oauthError) {
+    if (format === 'json') {
+      return c.json({ error: `OpenAI OAuth denied: ${oauthError}` }, 400);
+    }
+    return c.redirect(
+      buildSettingsRedirectUrl(c.env, `?openai=error&reason=${encodeURIComponent(oauthError)}`),
+    );
+  }
+
+  if (!code || !state || !rawCookie) {
+    if (format === 'json') {
+      return c.json({ error: 'Missing OAuth code, state, or state cookie' }, 400);
+    }
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?openai=error&reason=missing_state'));
+  }
+
+  let stored: StoredOAuthState;
+  try {
+    const decrypted = await decryptSecret(rawCookie, getCookieEncryptionKey(c.env));
+    const parsed = JSON.parse(decrypted) as Partial<StoredOAuthState>;
+    if (
+      typeof parsed.state !== 'string' ||
+      typeof parsed.verifier !== 'string' ||
+      typeof parsed.memberId !== 'string'
+    ) {
+      throw new Error('Malformed OAuth state payload');
+    }
+    stored = {
+      state: parsed.state,
+      verifier: parsed.verifier,
+      memberId: parsed.memberId,
+    };
+  } catch {
+    if (format === 'json') {
+      return c.json({ error: 'Invalid or expired OAuth state cookie' }, 400);
+    }
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?openai=error&reason=invalid_state'));
+  }
+
+  if (!timingSafeEqual(stored.state, state)) {
+    if (format === 'json') {
+      return c.json({ error: 'OAuth state mismatch' }, 400);
+    }
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?openai=error&reason=state_mismatch'));
+  }
+
+  try {
+    const result = await exchangeOpenAIOAuthCode(db, c.env, {
+      code,
+      verifier: stored.verifier,
+      memberId: stored.memberId,
+    });
+
+    await writeAuditLog(db, {
+      actorMemberId: stored.memberId,
+      action: 'openai_oauth.connected',
+      entityType: 'oauth_connection',
+      entityId: 'openai_chatgpt',
+      summary: `Connected ChatGPT (OpenAI OAuth) account${result.accountEmail ? ` (${result.accountEmail})` : ''}`,
+      ipAddress: getClientIp(c),
+    });
+
+    if (format === 'json') {
+      return c.json({ connected: true, accountEmail: result.accountEmail });
+    }
+    return c.redirect(buildSettingsRedirectUrl(c.env, '?openai=connected'));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'OAuth exchange failed';
+    if (format === 'json') {
+      return c.json({ error: message }, 500);
+    }
+    return c.redirect(
+      buildSettingsRedirectUrl(c.env, `?openai=error&reason=${encodeURIComponent(message)}`),
+    );
+  }
+}
+
+export const openaiOAuthCallbackRoute = new Hono<AppEnv>();
+openaiOAuthCallbackRoute.get('/', handleOpenAIOAuthCallback);
 
 export const settingsRoutes = new Hono<AppEnv>();
 
@@ -332,6 +441,8 @@ settingsRoutes.patch('/', requirePermission('settings.manage'), async (c) => {
       ...(body.alertEmailRecipient !== undefined
         ? { alertEmailRecipient: emptyToNull(body.alertEmailRecipient) ?? null }
         : {}),
+      ...(body.aiProvider !== undefined ? { aiProvider: body.aiProvider } : {}),
+      ...(body.aiModel !== undefined ? { aiModel: emptyToNull(body.aiModel) ?? null } : {}),
       updatedAt: new Date(),
     })
     .where(eq(studioSettings.id, existing.id))
@@ -507,14 +618,10 @@ settingsRoutes.get('/google-oauth/start', requirePermission('settings.manage'), 
     getCookieEncryptionKey(c.env),
   );
 
-  const isHttps =
-    (c.env.APP_URL || '').trim().startsWith('https://') ||
-    c.req.header('x-forwarded-proto') === 'https' ||
-    c.req.url.startsWith('https://');
   setCookie(c, OAUTH_STATE_COOKIE, encrypted, {
     httpOnly: true,
     sameSite: 'Lax',
-    secure: isHttps,
+    secure: isHttpsRequest(c),
     path: '/',
     maxAge: 600,
   });
@@ -544,6 +651,74 @@ settingsRoutes.delete('/google-oauth', requirePermission('settings.manage'), asy
     entityType: 'oauth_connection',
     entityId: 'google',
     summary: 'Disconnected Google OAuth integration',
+    ipAddress: getClientIp(c),
+  });
+
+  return c.json({ connected: false });
+});
+
+settingsRoutes.get(
+  '/openai-oauth/status',
+  requireAnyPermission(['settings.manage', 'agent.use']),
+  async (c) => {
+    const db = c.get('db');
+    const status = await getOpenAIOAuthStatus(db, c.env);
+    return c.json(status);
+  },
+);
+
+settingsRoutes.get('/openai-oauth/start', requirePermission('settings.manage'), async (c) => {
+  const auth = c.get('auth');
+  const shouldRedirect = c.req.query('redirect') === '1';
+
+  let oauthStart: { url: string; state: string; verifier: string };
+  try {
+    oauthStart = await buildOpenAIOAuthUrl(c.env);
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : 'OpenAI OAuth is not configured' },
+      503,
+    );
+  }
+
+  const statePayload: StoredOAuthState = {
+    state: oauthStart.state,
+    verifier: oauthStart.verifier,
+    memberId: auth.member.id,
+  };
+
+  const encrypted = await encryptSecret(
+    JSON.stringify(statePayload),
+    getCookieEncryptionKey(c.env),
+  );
+
+  setCookie(c, OPENAI_OAUTH_COOKIE, encrypted, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure: isHttpsRequest(c),
+    path: '/',
+    maxAge: 600,
+  });
+
+  if (shouldRedirect) {
+    return c.redirect(oauthStart.url);
+  }
+  return c.json({ url: oauthStart.url });
+});
+
+settingsRoutes.delete('/openai-oauth', requirePermission('settings.manage'), async (c) => {
+  const db = c.get('db');
+  const auth = c.get('auth');
+
+  await disconnectOpenAIOAuth(db);
+
+  await writeAuditLog(db, {
+    actorMemberId: auth.member.id,
+    actorEmail: auth.member.email,
+    action: 'openai_oauth.disconnected',
+    entityType: 'oauth_connection',
+    entityId: 'openai_chatgpt',
+    summary: 'Disconnected ChatGPT (OpenAI OAuth) integration',
     ipAddress: getClientIp(c),
   });
 

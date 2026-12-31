@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { hasPermission, type PermissionKey } from '../../shared/permissions.js';
 import type { Database } from '../db/client.js';
@@ -8,9 +8,11 @@ import {
   documents,
   expenses,
   payments,
+  projectTasks,
   projects,
   renewalsAssets,
   studioSettings,
+  teamMembers,
 } from '../db/schema.js';
 import type { AuthContext } from '../lib/context.js';
 import { generateShareToken } from '../lib/crypto.js';
@@ -141,6 +143,33 @@ const createRenewalSchema = z.object({
   projectId: z.string().uuid().optional(),
   billingCycleMonths: z.number().int().min(1).max(120).optional(),
   ownerResponsible: z.enum(['studio', 'client']).optional(),
+});
+
+const taskColumnStatusSchema = z.enum(['todo', 'in_progress', 'client_review', 'done']);
+const taskPrioritySchema = z.enum(['low', 'medium', 'high', 'urgent']);
+
+const listTasksSchema = z.object({
+  projectId: z.string().uuid().optional(),
+  columnStatus: taskColumnStatusSchema.optional(),
+  priority: taskPrioritySchema.optional(),
+  assigneeId: z.string().uuid().optional(),
+});
+
+const createTaskSchema = z.object({
+  projectId: z.string().uuid(),
+  title: z.string().trim().min(1).max(240),
+  description: z.string().trim().max(4000).optional(),
+  columnStatus: taskColumnStatusSchema.optional(),
+  priority: taskPrioritySchema.optional(),
+  assigneeId: z.string().uuid().optional(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  sortOrder: z.number().int().min(0).optional(),
+});
+
+const moveTaskSchema = z.object({
+  taskId: z.string().uuid(),
+  columnStatus: taskColumnStatusSchema,
+  sortOrder: z.number().int().min(0).optional(),
 });
 
 function todayIsoDate(): string {
@@ -538,6 +567,91 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       return summary;
     },
   },
+  {
+    name: 'list_tasks',
+    description:
+      'List Kanban project tasks. Automatically scoped to assigned projects when the caller lacks projects.view_all.',
+    mode: 'read',
+    requiredPermission: 'projects.view_assigned',
+    alternativePermissions: ['projects.view_all'],
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      properties: {
+        projectId: { type: 'STRING', description: 'Optional project UUID filter.' },
+        columnStatus: {
+          type: 'STRING',
+          enum: ['todo', 'in_progress', 'client_review', 'done'],
+          description: 'Optional Kanban column filter.',
+        },
+        priority: {
+          type: 'STRING',
+          enum: ['low', 'medium', 'high', 'urgent'],
+          description: 'Optional priority filter.',
+        },
+        assigneeId: { type: 'STRING', description: 'Optional assignee team member UUID filter.' },
+      },
+    },
+    argsSchema: listTasksSchema,
+    summarize: (args) =>
+      `List tasks${args.columnStatus ? ` in "${String(args.columnStatus)}"` : ''}${args.priority ? ` (${String(args.priority)} priority)` : ''}`,
+    async execute(rawArgs, { db, auth }) {
+      const args = listTasksSchema.parse(rawArgs);
+      const canViewAll = hasPermission(auth.permissions, 'projects.view_all');
+
+      if (!canViewAll) {
+        if (auth.assignedProjectIds.length === 0) {
+          return { count: 0, tasks: [], scopedToAssigned: true };
+        }
+        if (args.projectId && !auth.assignedProjectIds.includes(args.projectId)) {
+          throw new Error('Access denied to this project');
+        }
+      }
+
+      const conditions = [];
+      if (!canViewAll) {
+        conditions.push(inArray(projectTasks.projectId, auth.assignedProjectIds));
+      }
+      if (args.projectId) {
+        conditions.push(eq(projectTasks.projectId, args.projectId));
+      }
+      if (args.columnStatus) {
+        conditions.push(eq(projectTasks.columnStatus, args.columnStatus));
+      }
+      if (args.priority) {
+        conditions.push(eq(projectTasks.priority, args.priority));
+      }
+      if (args.assigneeId) {
+        conditions.push(eq(projectTasks.assigneeId, args.assigneeId));
+      }
+
+      const rows = await db
+        .select({
+          id: projectTasks.id,
+          projectId: projectTasks.projectId,
+          projectName: projects.name,
+          title: projectTasks.title,
+          description: projectTasks.description,
+          columnStatus: projectTasks.columnStatus,
+          priority: projectTasks.priority,
+          assigneeId: projectTasks.assigneeId,
+          assigneeName: teamMembers.fullName,
+          dueDate: projectTasks.dueDate,
+          sortOrder: projectTasks.sortOrder,
+        })
+        .from(projectTasks)
+        .innerJoin(projects, eq(projectTasks.projectId, projects.id))
+        .leftJoin(teamMembers, eq(projectTasks.assigneeId, teamMembers.id))
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(asc(projectTasks.sortOrder), desc(projectTasks.createdAt))
+        .limit(100);
+
+      return {
+        count: rows.length,
+        scopedToAssigned: !canViewAll,
+        tasks: rows,
+      };
+    },
+  },
 
   // -------------------------------------------------------------------------
   // WRITE TOOLS (ALL HUMAN-IN-THE-LOOP APPROVAL GATED)
@@ -901,6 +1015,147 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
         })
         .returning({ id: renewalsAssets.id, name: renewalsAssets.name, renewsAt: renewalsAssets.renewsAt });
       return { created: inserted[0] };
+    },
+  },
+  {
+    name: 'create_task',
+    description: 'Create a new Kanban task on a project (requires human approval before executing).',
+    mode: 'write',
+    requiredPermission: 'projects.manage_milestones',
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      required: ['projectId', 'title'],
+      properties: {
+        projectId: { type: 'STRING', description: 'UUID of the project.' },
+        title: { type: 'STRING', description: 'Short task title.' },
+        description: { type: 'STRING', description: 'Optional detailed task description.' },
+        columnStatus: {
+          type: 'STRING',
+          enum: ['todo', 'in_progress', 'client_review', 'done'],
+          description: 'Initial Kanban column (default: todo).',
+        },
+        priority: {
+          type: 'STRING',
+          enum: ['low', 'medium', 'high', 'urgent'],
+          description: 'Task priority (default: medium).',
+        },
+        assigneeId: { type: 'STRING', description: 'Optional assignee team member UUID.' },
+        dueDate: { type: 'STRING', description: 'Optional due date (YYYY-MM-DD).' },
+        sortOrder: { type: 'INTEGER', description: 'Optional sort position within the column.' },
+      },
+    },
+    argsSchema: createTaskSchema,
+    summarize: (args) =>
+      `Create task "${String(args.title)}"${args.columnStatus ? ` in ${String(args.columnStatus)}` : ''}`,
+    async execute(rawArgs, { db, auth }) {
+      const args = createTaskSchema.parse(rawArgs);
+      const canViewAll = hasPermission(auth.permissions, 'projects.view_all');
+      if (!canViewAll && !auth.assignedProjectIds.includes(args.projectId)) {
+        throw new Error('Access denied to this project');
+      }
+
+      const [projectRow] = await db
+        .select({ id: projects.id, name: projects.name })
+        .from(projects)
+        .where(eq(projects.id, args.projectId))
+        .limit(1);
+      if (!projectRow) {
+        throw new Error('Project not found');
+      }
+
+      if (args.assigneeId) {
+        const [memberRow] = await db
+          .select({ id: teamMembers.id })
+          .from(teamMembers)
+          .where(eq(teamMembers.id, args.assigneeId))
+          .limit(1);
+        if (!memberRow) {
+          throw new Error('Assignee team member not found');
+        }
+      }
+
+      const inserted = await db
+        .insert(projectTasks)
+        .values({
+          projectId: args.projectId,
+          title: args.title.trim(),
+          description: args.description?.trim() ?? null,
+          columnStatus: args.columnStatus ?? 'todo',
+          priority: args.priority ?? 'medium',
+          assigneeId: args.assigneeId ?? null,
+          dueDate: args.dueDate ?? null,
+          sortOrder: args.sortOrder ?? 0,
+          createdBy: auth.member.id,
+        })
+        .returning({
+          id: projectTasks.id,
+          projectId: projectTasks.projectId,
+          title: projectTasks.title,
+          columnStatus: projectTasks.columnStatus,
+          priority: projectTasks.priority,
+        });
+
+      return { created: inserted[0], projectName: projectRow.name };
+    },
+  },
+  {
+    name: 'move_task',
+    description:
+      'Move a Kanban task to another column (todo, in_progress, client_review, or done) (requires human approval).',
+    mode: 'write',
+    requiredPermission: 'projects.manage_milestones',
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      required: ['taskId', 'columnStatus'],
+      properties: {
+        taskId: { type: 'STRING', description: 'UUID of the task to move.' },
+        columnStatus: {
+          type: 'STRING',
+          enum: ['todo', 'in_progress', 'client_review', 'done'],
+          description: 'Destination Kanban column.',
+        },
+        sortOrder: { type: 'INTEGER', description: 'Optional sort position within the destination column.' },
+      },
+    },
+    argsSchema: moveTaskSchema,
+    summarize: (args) =>
+      `Move task ${String(args.taskId).slice(0, 8)} to "${String(args.columnStatus)}"`,
+    async execute(rawArgs, { db, auth }) {
+      const args = moveTaskSchema.parse(rawArgs);
+      const [existing] = await db
+        .select()
+        .from(projectTasks)
+        .where(eq(projectTasks.id, args.taskId))
+        .limit(1);
+
+      if (!existing) {
+        throw new Error('Task not found');
+      }
+
+      const canViewAll = hasPermission(auth.permissions, 'projects.view_all');
+      if (!canViewAll && !auth.assignedProjectIds.includes(existing.projectId)) {
+        throw new Error('Access denied to this project');
+      }
+
+      const [updated] = await db
+        .update(projectTasks)
+        .set({
+          columnStatus: args.columnStatus,
+          ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(projectTasks.id, existing.id))
+        .returning({
+          id: projectTasks.id,
+          title: projectTasks.title,
+          columnStatus: projectTasks.columnStatus,
+          sortOrder: projectTasks.sortOrder,
+        });
+
+      return {
+        updated,
+        previousColumnStatus: existing.columnStatus,
+      };
     },
   },
 ];

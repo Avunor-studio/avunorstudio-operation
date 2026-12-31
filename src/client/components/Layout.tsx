@@ -4,7 +4,9 @@ import {
   FileSignature,
   FileText,
   FolderKanban,
+  KanbanSquare,
   LayoutDashboard,
+  LogOut,
   Menu,
   ReceiptIndianRupee,
   RefreshCw,
@@ -12,6 +14,7 @@ import {
   Shield,
   Sparkles,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import type { PermissionKey } from '../../shared/permissions';
@@ -37,6 +40,12 @@ const NAV_ITEMS: readonly NavItem[] = [
     anyOf: ['projects.view_all', 'projects.view_assigned'],
   },
   {
+    to: '/tasks',
+    label: 'Tasks',
+    icon: KanbanSquare,
+    anyOf: ['projects.view_all', 'projects.view_assigned'],
+  },
+  {
     to: '/documents',
     label: 'Quotes & Invoices',
     shortLabel: 'Invoices',
@@ -46,6 +55,13 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: '/renewals', label: 'Renewals', icon: RefreshCw, anyOf: ['renewals.view'] },
   { to: '/expenses', label: 'Expenses', icon: ReceiptIndianRupee, anyOf: ['expenses.view'] },
   { to: '/contracts', label: 'Contracts', icon: FileSignature, anyOf: ['contracts.view'] },
+  {
+    to: '/social',
+    label: 'Social & Videos',
+    shortLabel: 'Social',
+    icon: Video,
+    anyOf: ['social.view'],
+  },
   {
     to: '/roles',
     label: 'Roles & Access',
@@ -66,12 +82,23 @@ const DEV_ROLE_OPTIONS = [
 ] as const;
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { me, can, canAny, devRole, setDevRole } = usePermissions();
+  const { me, can, canAny, devRole, setDevRole, signOut } = usePermissions();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [logoVersion, setLogoVersion] = useState<number>(0);
   const [logoFailed, setLogoFailed] = useState(false);
   const location = useLocation();
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   useEffect(() => {
     const onLogoUpdated = (event: Event) => {
@@ -183,10 +210,24 @@ export function Layout({ children }: { children: ReactNode }) {
       </nav>
 
       <div className="border-t border-[#E5E5E0] px-4 py-3">
-        <p className="truncate text-xs font-medium text-[#111827]">
-          {me?.member.fullName ?? 'Studio Member'}
-        </p>
-        <p className="truncate text-[11px] text-[#71717A]">{me?.member.email ?? ''}</p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-xs font-medium text-[#111827]">
+              {me?.member.fullName ?? 'Studio Member'}
+            </p>
+            <p className="truncate text-[11px] text-[#71717A]">{me?.member.email ?? ''}</p>
+          </div>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => void handleSignOut()}
+            aria-label={me?.devBypass ? 'Reset session' : 'Sign out'}
+            title={me?.devBypass ? 'Reset session' : 'Sign out'}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[7px] border border-transparent text-[#71717A] transition-colors hover:border-[#E5E5E0] hover:bg-[#F7F7F5] hover:text-[#111827] disabled:opacity-50 lg:h-8 lg:w-8"
+          >
+            <LogOut className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+          </button>
+        </div>
         <div className="mt-2 flex flex-wrap gap-1">
           {roleBadges.slice(0, 3).map((role) => (
             <span
@@ -201,6 +242,15 @@ export function Layout({ children }: { children: ReactNode }) {
             </span>
           ))}
         </div>
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={() => void handleSignOut()}
+          className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[7px] border border-[#E5E5E0] bg-[#FAFAF8] px-3 py-2 text-xs font-medium text-[#3F3F46] transition-colors hover:bg-[#F4F4F1] hover:text-[#111827] disabled:opacity-50 lg:hidden"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          {signingOut ? 'Signing out…' : me?.devBypass ? 'Reset Dev Session' : 'Sign Out'}
+        </button>
       </div>
     </div>
   );

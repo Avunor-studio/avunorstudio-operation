@@ -1,8 +1,8 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { hasPermission } from '../../shared/permissions.js';
-import type { AgentApprovalDTO, AgentApprovalStatus } from '../../shared/types.js';
+import type { AgentApprovalDTO, AgentApprovalStatus, AiProvider } from '../../shared/types.js';
 import type { Database } from '../db/client.js';
-import { agentMessages, agentThreads, agentToolApprovals } from '../db/schema.js';
+import { agentMessages, agentThreads, agentToolApprovals, studioSettings } from '../db/schema.js';
 import { writeAuditLog } from '../lib/audit.js';
 import type { AuthContext } from '../lib/context.js';
 import {
@@ -11,9 +11,31 @@ import {
   type GeminiFunctionDeclaration,
 } from './gemini-provider.js';
 import { getValidGoogleAccessToken } from './oauth.js';
+import { DEFAULT_OPENAI_MODEL, getValidOpenAIAccessToken } from './openai-oauth.js';
+import {
+  callOpenAIWithOAuth,
+  type OpenAIMessage,
+  type OpenAIToolDefinition,
+} from './openai-provider.js';
 import { canExecuteTool, getAuthorizedTools, getToolByName } from './tools.js';
 
 const MAX_TOOL_STEPS = 6;
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+
+type ProviderTraceCall = { name: string; args: Record<string, unknown>; status: string };
+
+interface ResolvedProviderConnection {
+  provider: AiProvider;
+  accessToken: string;
+  model: string;
+}
+
+const NOT_CONNECTED_ERROR_CODES = new Set([
+  'OPENAI_OAUTH_NOT_CONNECTED',
+  'OPENAI_OAUTH_EXPIRED_NO_REFRESH',
+  'GOOGLE_OAUTH_NOT_CONNECTED',
+  'GOOGLE_OAUTH_EXPIRED_NO_REFRESH',
+]);
 
 function toApprovalDTO(row: typeof agentToolApprovals.$inferSelect): AgentApprovalDTO {
   return {
@@ -80,6 +102,212 @@ export function buildAlternatingGeminiContents(
   return contents;
 }
 
+export function buildOpenAIMessages(
+  systemPrompt: string,
+  historyRows: Array<{ role: string; content: string }>,
+): OpenAIMessage[] {
+  const messages: OpenAIMessage[] = [{ role: 'system', content: systemPrompt }];
+  for (const msg of historyRows) {
+    const text = msg.content.trim();
+    if (!text) continue;
+    if (msg.role === 'user') {
+      messages.push({ role: 'user', content: text });
+    } else if (msg.role === 'assistant') {
+      messages.push({ role: 'assistant', content: text });
+    }
+  }
+  return messages;
+}
+
+function getDefaultModelForProvider(provider: AiProvider, env: Env): string {
+  if (provider === 'openai') {
+    return env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
+  }
+  return env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
+async function resolveProviderConnection(
+  db: Database,
+  env: Env,
+): Promise<{ connection: ResolvedProviderConnection } | { setupMessage: string }> {
+  const [settingsRow] = await db
+    .select({
+      aiProvider: studioSettings.aiProvider,
+      aiModel: studioSettings.aiModel,
+    })
+    .from(studioSettings)
+    .limit(1);
+
+  const preferred: AiProvider = settingsRow?.aiProvider === 'google' ? 'google' : 'openai';
+  const fallback: AiProvider = preferred === 'openai' ? 'google' : 'openai';
+  const configuredModel = settingsRow?.aiModel?.trim() || null;
+
+  const tryProvider = async (
+    provider: AiProvider,
+  ): Promise<{ ok: true; connection: ResolvedProviderConnection } | { ok: false; code: string }> => {
+    try {
+      const accessToken =
+        provider === 'openai'
+          ? await getValidOpenAIAccessToken(db, env)
+          : await getValidGoogleAccessToken(db, env);
+      const model =
+        provider === preferred && configuredModel
+          ? configuredModel
+          : getDefaultModelForProvider(provider, env);
+      return { ok: true, connection: { provider, accessToken, model } };
+    } catch (err) {
+      return { ok: false, code: err instanceof Error ? err.message : String(err) };
+    }
+  };
+
+  const primaryAttempt = await tryProvider(preferred);
+  if (primaryAttempt.ok) {
+    return { connection: primaryAttempt.connection };
+  }
+
+  const fallbackAttempt = await tryProvider(fallback);
+  if (fallbackAttempt.ok) {
+    return { connection: fallbackAttempt.connection };
+  }
+
+  const primaryNotConnected = NOT_CONNECTED_ERROR_CODES.has(primaryAttempt.code);
+  const fallbackNotConnected = NOT_CONNECTED_ERROR_CODES.has(fallbackAttempt.code);
+
+  if (primaryNotConnected && fallbackNotConnected) {
+    return {
+      setupMessage:
+        'The AI Operations Agent is not yet connected. An Owner can go to **Settings → AI Agent (OAuth)** to connect **ChatGPT (OpenAI OAuth)** or **Gemini (Google OAuth)**.',
+    };
+  }
+
+  const primaryLabel = preferred === 'openai' ? 'ChatGPT (OpenAI OAuth)' : 'Gemini (Google OAuth)';
+  const fallbackLabel = fallback === 'openai' ? 'ChatGPT (OpenAI OAuth)' : 'Gemini (Google OAuth)';
+  const primaryError = !primaryNotConnected ? `${primaryLabel}: ${primaryAttempt.code}` : null;
+  const fallbackError = !fallbackNotConnected ? `${fallbackLabel}: ${fallbackAttempt.code}` : null;
+  const detail = [primaryError, fallbackError].filter((item): item is string => Boolean(item)).join(' | ');
+
+  return {
+    setupMessage: `Unable to authenticate with the AI provider via OAuth 2.0 (${detail}). Please ask an Owner to verify the connection in **Settings → AI Agent (OAuth)**.`,
+  };
+}
+
+type ToolCallOutcome =
+  | { kind: 'halt' }
+  | { kind: 'continue'; response: Record<string, unknown> };
+
+async function processAgentToolCall(params: {
+  db: Database;
+  env: Env;
+  auth: AuthContext;
+  threadId: string;
+  assistantText: string;
+  callName: string;
+  callArgs: Record<string, unknown>;
+  traceCalls: ProviderTraceCall[];
+  onEvent: (event: string, data: unknown) => void;
+}): Promise<ToolCallOutcome> {
+  const { db, env, auth, threadId, assistantText, callName, callArgs, traceCalls, onEvent } = params;
+
+  const tool = getToolByName(callName);
+  if (!tool || !canExecuteTool(tool, auth.permissions)) {
+    traceCalls.push({ name: callName, args: callArgs, status: 'denied' });
+    return {
+      kind: 'continue',
+      response: { error: `Permission denied or unknown tool: ${callName}` },
+    };
+  }
+
+  if (tool.mode === 'write') {
+    if (!hasPermission(auth.permissions, 'agent.approve_writes')) {
+      const denyText = `I cannot propose **${tool.name}** because your account does not have the \`agent.approve_writes\` permission.`;
+      const [saved] = await db
+        .insert(agentMessages)
+        .values({
+          threadId,
+          role: 'assistant',
+          content: denyText,
+          toolCallsJson: [
+            ...traceCalls,
+            { name: tool.name, args: callArgs, status: 'denied_no_approve_perm' },
+          ],
+        })
+        .returning();
+      onEvent('text_delta', { text: denyText });
+      onEvent('done', { messageId: saved?.id ?? null, status: 'permission_denied' });
+      return { kind: 'halt' };
+    }
+
+    const parsed = tool.argsSchema.safeParse(callArgs);
+    if (!parsed.success) {
+      return {
+        kind: 'continue',
+        response: {
+          error: 'Invalid arguments',
+          issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+        },
+      };
+    }
+
+    const validArgs = parsed.data as Record<string, unknown>;
+    const summary = tool.summarize(validArgs);
+    const approvalMessageText = assistantText
+      ? `${assistantText}\n\nPlease review and approve this action before I execute it: **${summary}**`
+      : `I prepared the following action for your approval before making any changes: **${summary}**`;
+
+    const [savedMsg] = await db
+      .insert(agentMessages)
+      .values({
+        threadId,
+        role: 'assistant',
+        content: approvalMessageText,
+        toolCallsJson: [
+          ...traceCalls,
+          { name: tool.name, args: validArgs, status: 'pending_approval' },
+        ],
+      })
+      .returning();
+
+    const [approvalRow] = await db
+      .insert(agentToolApprovals)
+      .values({
+        threadId,
+        messageId: savedMsg?.id ?? null,
+        requestedBy: auth.member.id,
+        toolName: tool.name,
+        summary,
+        argsJson: validArgs,
+        status: 'pending',
+      })
+      .returning();
+
+    if (approvalRow) {
+      onEvent('approval_required', toApprovalDTO(approvalRow));
+    }
+    onEvent('text_delta', { text: approvalMessageText });
+    onEvent('done', { messageId: savedMsg?.id ?? null, status: 'awaiting_approval' });
+    return { kind: 'halt' };
+  }
+
+  onEvent('tool_start', { name: tool.name, summary: tool.summarize(callArgs) });
+  try {
+    const output = await tool.execute(callArgs, { db, auth, env });
+    traceCalls.push({ name: tool.name, args: callArgs, status: 'executed' });
+    onEvent('tool_result', { name: tool.name, ok: true, result: output });
+    return {
+      kind: 'continue',
+      response: { ok: true, data: output },
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    traceCalls.push({ name: tool.name, args: callArgs, status: 'failed' });
+    onEvent('tool_result', { name: tool.name, ok: false, error: message });
+    return {
+      kind: 'continue',
+      response: { ok: false, error: message },
+    };
+  }
+}
+
 export async function runAgentTurn(params: {
   db: Database;
   env: Env;
@@ -126,39 +354,28 @@ export async function runAgentTurn(params: {
       .where(eq(agentThreads.id, threadId));
   }
 
-  // Load authorized tools ONLY — unauthorized tools are never exposed to Gemini
+  // Load authorized tools ONLY — unauthorized tools are never exposed to the LLM
   const authorizedTools = getAuthorizedTools(auth.permissions);
-  const functionDeclarations: GeminiFunctionDeclaration[] = authorizedTools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    parameters: t.parametersJsonSchema,
-  }));
 
-  // Retrieve official Google Cloud OAuth 2.0 Bearer access token
-  let accessToken: string;
-  try {
-    accessToken = await getValidGoogleAccessToken(db, env);
-  } catch (err) {
-    const code = err instanceof Error ? err.message : String(err);
-    const setupMessage =
-      code === 'GOOGLE_OAUTH_NOT_CONNECTED' || code === 'GOOGLE_OAUTH_EXPIRED_NO_REFRESH'
-        ? 'The AI Operations Agent is not yet connected to Google Cloud OAuth 2.0. An Owner or Admin can connect it under **Settings → AI Agent** (using your official Google Cloud OAuth 2.0 Client ID and Secret — no static API key required).'
-        : `Unable to authenticate with Google Gemini via OAuth 2.0: ${code}. Please ask an Owner or Admin to verify the connection in **Settings → AI Agent**.`;
-
+  // Resolve preferred AI provider with automatic fallback to the other connected provider
+  const resolved = await resolveProviderConnection(db, env);
+  if ('setupMessage' in resolved) {
     const [saved] = await db
       .insert(agentMessages)
       .values({
         threadId,
         role: 'assistant',
-        content: setupMessage,
+        content: resolved.setupMessage,
         toolCallsJson: null,
       })
       .returning();
 
-    onEvent('text_delta', { text: setupMessage });
+    onEvent('text_delta', { text: resolved.setupMessage });
     onEvent('done', { messageId: saved?.id ?? null, status: 'oauth_not_connected' });
     return;
   }
+
+  const { provider, accessToken, model } = resolved.connection;
 
   // Load most recent conversation history in chronological order
   const recentRows = await db
@@ -169,182 +386,191 @@ export async function runAgentTurn(params: {
     .limit(30);
   const historyRows = [...recentRows].reverse();
 
-  // Gemini v1beta strictly requires alternating user/model turns starting with user
-  const contents = buildAlternatingGeminiContents(historyRows);
-
   const systemPrompt = buildSystemPrompt(
     auth,
     authorizedTools.map((t) => t.name),
   );
-  const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
-  const traceCalls: Array<{ name: string; args: Record<string, unknown>; status: string }> = [];
+  const traceCalls: ProviderTraceCall[] = [];
 
-  for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-    let result;
-    try {
-      result = await callGeminiWithOAuth({
-        accessToken,
-        model,
-        systemPrompt,
-        contents,
-        functionDeclarations,
-        userProject: env.GOOGLE_CLOUD_PROJECT_ID,
-      });
-    } catch (err) {
-      const errorText = `I encountered an error calling Gemini: ${err instanceof Error ? err.message : String(err)}`;
-      const [saved] = await db
-        .insert(agentMessages)
-        .values({
-          threadId,
-          role: 'assistant',
-          content: errorText,
-          toolCallsJson: traceCalls.length > 0 ? traceCalls : null,
-        })
-        .returning();
-      onEvent('text_delta', { text: errorText });
-      onEvent('done', { messageId: saved?.id ?? null, status: 'error' });
-      return;
-    }
+  if (provider === 'openai') {
+    const openAITools: OpenAIToolDefinition[] = authorizedTools.map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.parametersJsonSchema,
+      },
+    }));
+    const messages = buildOpenAIMessages(systemPrompt, historyRows);
 
-    // No tool calls -> final text answer
-    if (result.functionCalls.length === 0) {
-      const finalText = result.text || 'I completed the check, but had no additional details to share.';
-      const [saved] = await db
-        .insert(agentMessages)
-        .values({
-          threadId,
-          role: 'assistant',
-          content: finalText,
-          toolCallsJson: traceCalls.length > 0 ? traceCalls : null,
-        })
-        .returning();
-
-      for (const chunk of chunkText(finalText)) {
-        onEvent('text_delta', { text: chunk });
-      }
-      onEvent('done', { messageId: saved?.id ?? null, status: 'ok' });
-      return;
-    }
-
-    // Append model's functionCall turn
-    contents.push({
-      role: 'model',
-      parts: result.rawParts,
-    });
-
-    const responseParts: GeminiContent['parts'] = [];
-
-    for (const call of result.functionCalls) {
-      const tool = getToolByName(call.name);
-      if (!tool || !canExecuteTool(tool, auth.permissions)) {
-        traceCalls.push({ name: call.name, args: call.args, status: 'denied' });
-        responseParts.push({
-          functionResponse: {
-            name: call.name,
-            response: { error: `Permission denied or unknown tool: ${call.name}` },
-          },
+    for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+      let result;
+      try {
+        result = await callOpenAIWithOAuth({
+          accessToken,
+          model,
+          messages,
+          tools: openAITools,
         });
-        continue;
-      }
-
-      if (tool.mode === 'write') {
-        // Re-check both the tool's requiredPermission and agent.approve_writes
-        if (!hasPermission(auth.permissions, 'agent.approve_writes')) {
-          const denyText = `I cannot propose **${tool.name}** because your account does not have the \`agent.approve_writes\` permission.`;
-          const [saved] = await db
-            .insert(agentMessages)
-            .values({
-              threadId,
-              role: 'assistant',
-              content: denyText,
-              toolCallsJson: [...traceCalls, { name: tool.name, args: call.args, status: 'denied_no_approve_perm' }],
-            })
-            .returning();
-          onEvent('text_delta', { text: denyText });
-          onEvent('done', { messageId: saved?.id ?? null, status: 'permission_denied' });
-          return;
-        }
-
-        const parsed = tool.argsSchema.safeParse(call.args);
-        if (!parsed.success) {
-          responseParts.push({
-            functionResponse: {
-              name: call.name,
-              response: {
-                error: 'Invalid arguments',
-                issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
-              },
-            },
-          });
-          continue;
-        }
-
-        const validArgs = parsed.data as Record<string, unknown>;
-        const summary = tool.summarize(validArgs);
-        const approvalMessageText = result.text
-          ? `${result.text}\n\nPlease review and approve this action before I execute it: **${summary}**`
-          : `I prepared the following action for your approval before making any changes: **${summary}**`;
-
-        const [savedMsg] = await db
+      } catch (err) {
+        const errorText = `I encountered an error calling ChatGPT (OpenAI): ${err instanceof Error ? err.message : String(err)}`;
+        const [saved] = await db
           .insert(agentMessages)
           .values({
             threadId,
             role: 'assistant',
-            content: approvalMessageText,
-            toolCallsJson: [...traceCalls, { name: tool.name, args: validArgs, status: 'pending_approval' }],
+            content: errorText,
+            toolCallsJson: traceCalls.length > 0 ? traceCalls : null,
           })
           .returning();
-
-        const [approvalRow] = await db
-          .insert(agentToolApprovals)
-          .values({
-            threadId,
-            messageId: savedMsg?.id ?? null,
-            requestedBy: auth.member.id,
-            toolName: tool.name,
-            summary,
-            argsJson: validArgs,
-            status: 'pending',
-          })
-          .returning();
-
-        if (approvalRow) {
-          onEvent('approval_required', toApprovalDTO(approvalRow));
-        }
-        onEvent('text_delta', { text: approvalMessageText });
-        onEvent('done', { messageId: savedMsg?.id ?? null, status: 'awaiting_approval' });
+        onEvent('text_delta', { text: errorText });
+        onEvent('done', { messageId: saved?.id ?? null, status: 'error' });
         return;
       }
 
-      // Read tool execution
-      onEvent('tool_start', { name: tool.name, summary: tool.summarize(call.args) });
-      try {
-        const output = await tool.execute(call.args, { db, auth, env });
-        traceCalls.push({ name: tool.name, args: call.args, status: 'executed' });
-        onEvent('tool_result', { name: tool.name, ok: true, result: output });
-        responseParts.push({
-          functionResponse: {
-            name: tool.name,
-            response: { ok: true, data: output },
-          },
-        });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        traceCalls.push({ name: call.name, args: call.args, status: 'failed' });
-        onEvent('tool_result', { name: tool.name, ok: false, error: message });
-        responseParts.push({
-          functionResponse: {
+      if (result.toolCalls.length === 0) {
+        const finalText = result.text || 'I completed the check, but had no additional details to share.';
+        const [saved] = await db
+          .insert(agentMessages)
+          .values({
+            threadId,
+            role: 'assistant',
+            content: finalText,
+            toolCallsJson: traceCalls.length > 0 ? traceCalls : null,
+          })
+          .returning();
+
+        for (const chunk of chunkText(finalText)) {
+          onEvent('text_delta', { text: chunk });
+        }
+        onEvent('done', { messageId: saved?.id ?? null, status: 'ok' });
+        return;
+      }
+
+      messages.push({
+        role: 'assistant',
+        content: result.text || null,
+        tool_calls: result.toolCalls.map((call) => ({
+          id: call.id,
+          type: 'function',
+          function: {
             name: call.name,
-            response: { ok: false, error: message },
+            arguments: JSON.stringify(call.args),
           },
+        })),
+      });
+
+      for (const call of result.toolCalls) {
+        const outcome = await processAgentToolCall({
+          db,
+          env,
+          auth,
+          threadId,
+          assistantText: result.text,
+          callName: call.name,
+          callArgs: call.args,
+          traceCalls,
+          onEvent,
+        });
+        if (outcome.kind === 'halt') {
+          return;
+        }
+        messages.push({
+          role: 'tool',
+          tool_call_id: call.id,
+          content: JSON.stringify(outcome.response),
         });
       }
     }
+  } else {
+    const functionDeclarations: GeminiFunctionDeclaration[] = authorizedTools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.parametersJsonSchema,
+    }));
+    // Gemini v1beta strictly requires alternating user/model turns starting with user
+    const contents = buildAlternatingGeminiContents(historyRows);
 
-    contents.push({
-      role: 'user',
-      parts: responseParts,
-    });
+    for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+      let result;
+      try {
+        result = await callGeminiWithOAuth({
+          accessToken,
+          model,
+          systemPrompt,
+          contents,
+          functionDeclarations,
+          userProject: env.GOOGLE_CLOUD_PROJECT_ID,
+        });
+      } catch (err) {
+        const errorText = `I encountered an error calling Gemini: ${err instanceof Error ? err.message : String(err)}`;
+        const [saved] = await db
+          .insert(agentMessages)
+          .values({
+            threadId,
+            role: 'assistant',
+            content: errorText,
+            toolCallsJson: traceCalls.length > 0 ? traceCalls : null,
+          })
+          .returning();
+        onEvent('text_delta', { text: errorText });
+        onEvent('done', { messageId: saved?.id ?? null, status: 'error' });
+        return;
+      }
+
+      if (result.functionCalls.length === 0) {
+        const finalText = result.text || 'I completed the check, but had no additional details to share.';
+        const [saved] = await db
+          .insert(agentMessages)
+          .values({
+            threadId,
+            role: 'assistant',
+            content: finalText,
+            toolCallsJson: traceCalls.length > 0 ? traceCalls : null,
+          })
+          .returning();
+
+        for (const chunk of chunkText(finalText)) {
+          onEvent('text_delta', { text: chunk });
+        }
+        onEvent('done', { messageId: saved?.id ?? null, status: 'ok' });
+        return;
+      }
+
+      contents.push({
+        role: 'model',
+        parts: result.rawParts,
+      });
+
+      const responseParts: GeminiContent['parts'] = [];
+      for (const call of result.functionCalls) {
+        const outcome = await processAgentToolCall({
+          db,
+          env,
+          auth,
+          threadId,
+          assistantText: result.text,
+          callName: call.name,
+          callArgs: call.args,
+          traceCalls,
+          onEvent,
+        });
+        if (outcome.kind === 'halt') {
+          return;
+        }
+        responseParts.push({
+          functionResponse: {
+            name: call.name,
+            response: outcome.response,
+          },
+        });
+      }
+
+      contents.push({
+        role: 'user',
+        parts: responseParts,
+      });
+    }
   }
 
   // Max tool steps reached

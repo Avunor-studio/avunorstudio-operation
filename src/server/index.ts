@@ -8,16 +8,28 @@ import { rolesRoutes } from './routes/roles.js';
 import { membersRoutes } from './routes/members.js';
 import { clientsRoutes } from './routes/clients.js';
 import { projectsRoutes } from './routes/projects.js';
+import { tasksRoutes } from './routes/tasks.js';
 import { renewalsRoutes } from './routes/renewals.js';
 import { expensesRoutes } from './routes/expenses.js';
 import { contractsRoutes } from './routes/contracts.js';
 import { dashboardRoutes } from './routes/dashboard.js';
-import { googleOAuthCallbackRoute, settingsRoutes } from './routes/settings.js';
+import {
+  googleOAuthCallbackRoute,
+  openaiOAuthCallbackRoute,
+  settingsRoutes,
+} from './routes/settings.js';
+import {
+  instagramOAuthCallbackRoute,
+  socialRoutes,
+  youtubeOAuthCallbackRoute,
+} from './routes/social.js';
+import { mcpRoute } from './routes/mcp.js';
 import { auditRoutes } from './routes/audit.js';
 import documentsRoute from './routes/documents.js';
 import publicRoute from './routes/public.js';
 import agentRoute from './routes/agent.js';
 import { runDailyAlerts } from './cron/daily-alerts.js';
+import { publishDueSocialPosts } from './cron/publish-social.js';
 
 const app = new Hono<AppEnv>();
 
@@ -72,9 +84,21 @@ app.get('/api/health', (c) => {
 app.use('/api/public/*', dbMiddleware());
 app.route('/api/public', publicRoute);
 
-// Standalone Google OAuth 2.0 callback (browser redirect verified via encrypted state cookie)
+// Standalone OAuth 2.0 callbacks (browser redirects verified via encrypted state cookies)
 app.use('/api/oauth/google/callback', dbMiddleware());
 app.route('/api/oauth/google/callback', googleOAuthCallbackRoute);
+
+app.use('/api/oauth/openai/callback', dbMiddleware());
+app.route('/api/oauth/openai/callback', openaiOAuthCallbackRoute);
+
+app.use('/api/oauth/youtube/callback', dbMiddleware());
+app.route('/api/oauth/youtube/callback', youtubeOAuthCallbackRoute);
+
+app.use('/api/oauth/instagram/callback', dbMiddleware());
+app.route('/api/oauth/instagram/callback', instagramOAuthCallbackRoute);
+
+// Streamable HTTP MCP Server (Bearer MCP_API_TOKEN auth)
+app.route('/api/mcp', mcpRoute);
 
 // Authenticated studio team APIs (/api/v1/*)
 const v1Prefixes = [
@@ -84,10 +108,12 @@ const v1Prefixes = [
   '/api/v1/members',
   '/api/v1/clients',
   '/api/v1/projects',
+  '/api/v1/tasks',
   '/api/v1/renewals',
   '/api/v1/documents',
   '/api/v1/expenses',
   '/api/v1/contracts',
+  '/api/v1/social',
   '/api/v1/settings',
   '/api/v1/audit-logs',
   '/api/v1/agent',
@@ -104,15 +130,17 @@ app.route('/api/v1/roles', rolesRoutes);
 app.route('/api/v1/members', membersRoutes);
 app.route('/api/v1/clients', clientsRoutes);
 app.route('/api/v1/projects', projectsRoutes);
+app.route('/api/v1/tasks', tasksRoutes);
 app.route('/api/v1/renewals', renewalsRoutes);
 app.route('/api/v1/documents', documentsRoute);
 app.route('/api/v1/expenses', expensesRoutes);
 app.route('/api/v1/contracts', contractsRoutes);
+app.route('/api/v1/social', socialRoutes);
 app.route('/api/v1/settings', settingsRoutes);
 app.route('/api/v1/audit-logs', auditRoutes);
 app.route('/api/v1/agent', agentRoute);
 
-// Vercel Cron: Daily invoice/renewal alerts
+// Vercel Cron: Daily invoice/renewal alerts + due scheduled social posts
 app.get('/api/cron/daily-alerts', async (c) => {
   const cronSecret = c.env.CRON_SECRET?.trim();
   if (cronSecret) {
@@ -128,10 +156,40 @@ app.get('/api/cron/daily-alerts', async (c) => {
   }
 
   const db = createDb(c.env.DATABASE_URL);
-  const summary = await runDailyAlerts(db, c.env);
+  const [alerts, social] = await Promise.all([
+    runDailyAlerts(db, c.env),
+    publishDueSocialPosts(db, c.env),
+  ]);
   console.log(
     JSON.stringify({
       message: 'cron_daily_alerts_complete',
+      ...alerts,
+      social,
+    }),
+  );
+  return c.json({ ok: true, ...alerts, social });
+});
+
+// Dedicated Social Scheduled Publisher Cron (for 5-15 min Buffer-style triggers)
+app.get('/api/cron/publish-social', async (c) => {
+  const cronSecret = c.env.CRON_SECRET?.trim();
+  if (cronSecret) {
+    const authHeader = c.req.header('authorization') ?? '';
+    const expected = `Bearer ${cronSecret}`;
+    if (!timingSafeEqual(authHeader, expected)) {
+      return c.json({ error: 'Unauthorized cron request' }, 401);
+    }
+  }
+
+  if (!c.env.DATABASE_URL) {
+    return c.json({ error: 'Database is not configured (missing DATABASE_URL)' }, 503);
+  }
+
+  const db = createDb(c.env.DATABASE_URL);
+  const summary = await publishDueSocialPosts(db, c.env);
+  console.log(
+    JSON.stringify({
+      message: 'cron_publish_social_complete',
       ...summary,
     }),
   );

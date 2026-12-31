@@ -111,6 +111,8 @@ export const studioSettings = pgTable('studio_settings', {
   emailAlertsEnabled: boolean('email_alerts_enabled').notNull().default(true),
   whatsappRecipient: text('whatsapp_recipient'),
   alertEmailRecipient: text('alert_email_recipient'),
+  aiProvider: text('ai_provider').notNull().default('openai'),
+  aiModel: text('ai_model'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -182,6 +184,12 @@ export const projects = pgTable(
     completedAt: timestamp('completed_at', { withTimezone: true }),
     driveFolderId: text('drive_folder_id'),
     driveFolderUrl: text('drive_folder_url'),
+    revisionsIncluded: integer('revisions_included').notNull().default(3),
+    revisionsUsed: integer('revisions_used').notNull().default(0),
+    figmaUrl: text('figma_url'),
+    repoUrl: text('repo_url'),
+    stagingUrl: text('staging_url'),
+    liveUrl: text('live_url'),
     createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -229,6 +237,34 @@ export const projectMilestones = pgTable(
   },
   (table) => [
     index('project_milestones_project_sort_idx').on(table.projectId, table.sortOrder),
+  ],
+);
+
+export const projectTasks = pgTable(
+  'project_tasks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description'),
+    columnStatus: text('column_status').notNull().default('todo'), // todo | in_progress | client_review | done
+    priority: text('priority').notNull().default('medium'), // low | medium | high | urgent
+    assigneeId: uuid('assignee_id').references(() => teamMembers.id, { onDelete: 'set null' }),
+    dueDate: date('due_date'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('project_tasks_project_column_sort_idx').on(
+      table.projectId,
+      table.columnStatus,
+      table.sortOrder,
+    ),
+    index('project_tasks_assignee_id_idx').on(table.assigneeId),
   ],
 );
 
@@ -533,5 +569,78 @@ export const auditLogs = pgTable(
   (table) => [
     index('audit_logs_entity_idx').on(table.entityType, table.entityId),
     index('audit_logs_created_at_idx').on(table.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 7. Buffer-Style Social Channels & Video Publishing (YouTube & Instagram)
+// ---------------------------------------------------------------------------
+
+export const socialChannels = pgTable(
+  'social_channels',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    platform: text('platform').notNull(), // youtube | instagram
+    externalAccountId: text('external_account_id').notNull(), // YouTube channelId | IG igUserId
+    clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    displayName: text('display_name').notNull(),
+    handle: text('handle'),
+    avatarUrl: text('avatar_url'),
+    followersCount: bigint('followers_count', { mode: 'number' }).notNull().default(0),
+    totalViewsCount: bigint('total_views_count', { mode: 'number' }).notNull().default(0),
+    mediaCount: integer('media_count').notNull().default(0),
+    encryptedAccessToken: text('encrypted_access_token').notNull(),
+    encryptedRefreshToken: text('encrypted_refresh_token'),
+    tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
+    status: text('status').notNull().default('connected'), // connected | expired | disconnected
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    connectedBy: uuid('connected_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('social_channels_platform_account_idx').on(table.platform, table.externalAccountId),
+    index('social_channels_client_id_idx').on(table.clientId),
+  ],
+);
+
+export const socialPosts = pgTable(
+  'social_posts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    channelId: uuid('channel_id').references(() => socialChannels.id, { onDelete: 'set null' }),
+    clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    platform: text('platform').notNull(), // youtube | instagram
+    mediaType: text('media_type').notNull().default('video'), // video | short | reel | post
+    title: text('title').notNull(),
+    caption: text('caption'),
+    tagsJson: jsonb('tags_json').$type<string[]>().notNull().default([]),
+    privacyStatus: text('privacy_status').notNull().default('public'), // public | unlisted | private
+    shareToFeed: boolean('share_to_feed').notNull().default(true),
+    mediaUrl: text('media_url'),
+    status: text('status').notNull().default('draft'), // draft | scheduled | publishing | uploading | published | failed
+    scheduledFor: timestamp('scheduled_for', { withTimezone: true }),
+    externalId: text('external_id'),
+    externalUrl: text('external_url'),
+    videoR2Key: text('video_r2_key'),
+    thumbnailUrl: text('thumbnail_url'),
+    viewsCount: bigint('views_count', { mode: 'number' }).notNull().default(0),
+    reachCount: bigint('reach_count', { mode: 'number' }).notNull().default(0),
+    likesCount: bigint('likes_count', { mode: 'number' }).notNull().default(0),
+    commentsCount: bigint('comments_count', { mode: 'number' }).notNull().default(0),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    errorMessage: text('error_message'),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('social_posts_platform_created_idx').on(table.platform, table.createdAt),
+    index('social_posts_channel_status_idx').on(table.channelId, table.status),
+    index('social_posts_status_scheduled_idx').on(table.status, table.scheduledFor),
+    index('social_posts_external_id_idx').on(table.externalId),
   ],
 );

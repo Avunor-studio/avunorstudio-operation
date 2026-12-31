@@ -41,6 +41,8 @@ const mockStudio: StudioSettingsDTO = {
   emailAlertsEnabled: true,
   whatsappRecipient: null,
   alertEmailRecipient: 'billing@avunor.studio',
+  aiProvider: 'openai',
+  aiModel: null,
   updatedAt: '2026-12-29T00:00:00.000Z',
 };
 
