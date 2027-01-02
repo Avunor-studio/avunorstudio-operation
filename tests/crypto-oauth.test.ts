@@ -75,7 +75,7 @@ describe('crypto utilities', () => {
 });
 
 describe('buildGoogleOAuthUrl', () => {
-  it('builds an official Google Cloud OAuth 2.0 URL with PKCE S256 and generative-language scope', async () => {
+  it('builds an official Google Cloud OAuth 2.0 URL with PKCE S256 and cloud-platform scope', async () => {
     const mockEnv = {
       GOOGLE_OAUTH_CLIENT_ID: '123456.apps.googleusercontent.com',
       GOOGLE_OAUTH_CLIENT_SECRET: 'gocspx-test-secret',
@@ -105,7 +105,7 @@ describe('buildGoogleOAuthUrl', () => {
     expect(parsed.searchParams.get('key')).toBeNull();
 
     const scope = parsed.searchParams.get('scope') ?? '';
-    expect(scope).toContain('https://www.googleapis.com/auth/generative-language');
+    expect(scope).toContain('https://www.googleapis.com/auth/cloud-platform');
     expect(scope).toBe(GOOGLE_GEMINI_SCOPES.join(' '));
   });
 

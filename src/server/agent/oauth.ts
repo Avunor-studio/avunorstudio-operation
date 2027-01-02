@@ -5,7 +5,7 @@ import { decryptSecret, encryptSecret, generatePkcePair, generateShareToken } fr
 
 export const GOOGLE_GEMINI_PROVIDER = 'google_gemini';
 export const GOOGLE_GEMINI_SCOPES = [
-  'https://www.googleapis.com/auth/generative-language',
+  'https://www.googleapis.com/auth/cloud-platform',
   'https://www.googleapis.com/auth/userinfo.email',
 ] as const;
 
