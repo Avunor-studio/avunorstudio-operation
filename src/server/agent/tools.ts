@@ -7,6 +7,8 @@ import {
   documentItems,
   documents,
   expenses,
+  outreachLeads,
+  outreachSkills,
   payments,
   projectTasks,
   projects,
@@ -16,7 +18,18 @@ import {
 } from '../db/schema.js';
 import type { AuthContext } from '../lib/context.js';
 import { generateShareToken } from '../lib/crypto.js';
+import { convertOutreachLeadToClient } from '../routes/outreach.js';
 import { calculateDocumentTotals, formatINR, getNextDocumentNumber } from '../services/gst.js';
+import { generateOutreachSequenceForLead } from '../services/outreach-ai.js';
+import {
+  auditAndPersistLead,
+  auditProspectWebsite,
+  mapOutreachLeadRow,
+} from '../services/outreach-audit.js';
+import {
+  ensureDefaultOutreachSkills,
+  mapOutreachSkillRow,
+} from '../services/outreach-skills.js';
 
 export interface ToolExecutionContext {
   db: Database;
@@ -170,6 +183,57 @@ const moveTaskSchema = z.object({
   taskId: z.string().uuid(),
   columnStatus: taskColumnStatusSchema,
   sortOrder: z.number().int().min(0).optional(),
+});
+
+const listOutreachLeadsSchema = z.object({
+  segment: z.enum(['local_business', 'global_saas', 'global_founder', 'custom']).optional(),
+  stage: z
+    .enum([
+      'new',
+      'audited',
+      'drafted',
+      'queued',
+      'contacted',
+      'replied',
+      'interested',
+      'converted',
+      'not_interested',
+      'suppressed',
+    ])
+    .optional(),
+  search: z.string().optional(),
+});
+
+const listOutreachSkillsSchema = z.object({
+  segment: z.enum(['local_business', 'global_saas', 'global_founder', 'custom']).optional(),
+  activeOnly: z.boolean().optional(),
+});
+
+const auditProspectWebsiteSchema = z.object({
+  leadId: z.string().uuid().optional(),
+  url: z.string().trim().min(3).max(500).optional(),
+});
+
+const generateOutreachDraftsSchema = z.object({
+  leadId: z.string().uuid(),
+  skillId: z.string().uuid(),
+  campaignId: z.string().uuid().optional(),
+});
+
+const convertLeadToClientSchema = z.object({
+  leadId: z.string().uuid(),
+  createDraftQuote: z.boolean().optional(),
+  quoteTitle: z.string().trim().max(240).optional(),
+  quoteItems: z
+    .array(
+      z.object({
+        description: z.string().trim().min(1).max(400),
+        amountMajor: z.number().positive(),
+        currency: z.enum(['INR', 'USD']).optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
 });
 
 function todayIsoDate(): string {
@@ -1156,6 +1220,219 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
         updated,
         previousColumnStatus: existing.columnStatus,
       };
+    },
+  },
+
+  // -------------------------------------------------------------------------
+  // OUTREACH & SKILLS TOOLS
+  // -------------------------------------------------------------------------
+  {
+    name: 'list_outreach_leads',
+    description:
+      'List automated outreach prospect leads with stage, segment, website audit score, and reply intent.',
+    mode: 'read',
+    requiredPermission: 'outreach.view',
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      properties: {
+        segment: {
+          type: 'STRING',
+          enum: ['local_business', 'global_saas', 'global_founder', 'custom'],
+        },
+        stage: {
+          type: 'STRING',
+          enum: [
+            'new',
+            'audited',
+            'drafted',
+            'queued',
+            'contacted',
+            'replied',
+            'interested',
+            'converted',
+            'not_interested',
+            'suppressed',
+          ],
+        },
+        search: { type: 'STRING', description: 'Optional filter on company, contact, email, or city.' },
+      },
+    },
+    argsSchema: listOutreachLeadsSchema,
+    summarize: (args) =>
+      `List outreach leads${args.stage ? ` (${String(args.stage)})` : ''}${args.segment ? ` in ${String(args.segment)}` : ''}`,
+    async execute(rawArgs, { db }) {
+      const args = listOutreachLeadsSchema.parse(rawArgs);
+      const conditions = [];
+      if (args.segment) conditions.push(eq(outreachLeads.segment, args.segment));
+      if (args.stage) conditions.push(eq(outreachLeads.stage, args.stage));
+
+      const rows = await db
+        .select()
+        .from(outreachLeads)
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(desc(outreachLeads.updatedAt))
+        .limit(100);
+
+      const q = args.search?.trim().toLowerCase();
+      const filtered = q
+        ? rows.filter(
+            (l) =>
+              l.companyName.toLowerCase().includes(q) ||
+              (l.contactName?.toLowerCase().includes(q) ?? false) ||
+              (l.email?.toLowerCase().includes(q) ?? false) ||
+              (l.city?.toLowerCase().includes(q) ?? false),
+          )
+        : rows;
+
+      return {
+        count: filtered.length,
+        leads: filtered.map((row) => mapOutreachLeadRow(row)),
+      };
+    },
+  },
+  {
+    name: 'list_outreach_skills',
+    description:
+      'List outreach playbooks (Skills) containing tone prompts and multi-channel follow-up steps.',
+    mode: 'read',
+    requiredPermission: 'outreach.view',
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      properties: {
+        segment: {
+          type: 'STRING',
+          enum: ['local_business', 'global_saas', 'global_founder', 'custom'],
+        },
+        activeOnly: { type: 'BOOLEAN' },
+      },
+    },
+    argsSchema: listOutreachSkillsSchema,
+    summarize: () => 'List outreach skills',
+    async execute(rawArgs, { db }) {
+      const args = listOutreachSkillsSchema.parse(rawArgs);
+      await ensureDefaultOutreachSkills(db);
+      const conditions = [];
+      if (args.segment) conditions.push(eq(outreachSkills.segment, args.segment));
+      if (args.activeOnly) conditions.push(eq(outreachSkills.isActive, true));
+
+      const rows = await db
+        .select()
+        .from(outreachSkills)
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(desc(outreachSkills.isSystem), desc(outreachSkills.updatedAt));
+
+      return {
+        count: rows.length,
+        skills: rows.map(mapOutreachSkillRow),
+      };
+    },
+  },
+  {
+    name: 'audit_prospect_website',
+    description:
+      'Run a live SSRF-safe website conversion & SEO audit on an outreach lead (by leadId) or a standalone URL.',
+    mode: 'read',
+    requiredPermission: 'outreach.manage',
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      properties: {
+        leadId: { type: 'STRING', description: 'Optional outreach lead UUID to audit and persist.' },
+        url: { type: 'STRING', description: 'Optional standalone prospect website URL to audit.' },
+      },
+    },
+    argsSchema: auditProspectWebsiteSchema,
+    summarize: (args) =>
+      args.leadId
+        ? `Audit website for lead ${String(args.leadId).slice(0, 8)}`
+        : `Audit prospect URL ${String(args.url ?? '')}`,
+    async execute(rawArgs, { db }) {
+      const args = auditProspectWebsiteSchema.parse(rawArgs);
+      if (args.leadId) {
+        const lead = await auditAndPersistLead(db, args.leadId);
+        return { lead, audit: lead.auditSummary };
+      }
+      if (args.url) {
+        const audit = await auditProspectWebsite(args.url);
+        return { audit };
+      }
+      throw new Error('Provide either leadId or url to audit');
+    },
+  },
+  {
+    name: 'generate_outreach_drafts',
+    description:
+      'Generate personalized multi-channel outreach sequence drafts for a lead using a selected Skill (requires human approval).',
+    mode: 'write',
+    requiredPermission: 'outreach.manage',
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      required: ['leadId', 'skillId'],
+      properties: {
+        leadId: { type: 'STRING', description: 'UUID of the outreach lead.' },
+        skillId: { type: 'STRING', description: 'UUID of the outreach skill playbook.' },
+        campaignId: { type: 'STRING', description: 'Optional campaign UUID.' },
+      },
+    },
+    argsSchema: generateOutreachDraftsSchema,
+    summarize: (args) =>
+      `Generate outreach sequence drafts for lead ${String(args.leadId).slice(0, 8)}`,
+    async execute(rawArgs, { db, auth, env }) {
+      const args = generateOutreachDraftsSchema.parse(rawArgs);
+      return generateOutreachSequenceForLead(db, env, {
+        leadId: args.leadId,
+        skillId: args.skillId,
+        campaignId: args.campaignId ?? null,
+        createdBy: auth.member.id,
+      });
+    },
+  },
+  {
+    name: 'convert_lead_to_client',
+    description:
+      'Convert an outreach lead into a studio Client record and optionally create a draft quote in INR or USD (requires human approval).',
+    mode: 'write',
+    requiredPermission: 'outreach.manage',
+    parametersJsonSchema: {
+      type: 'OBJECT',
+      required: ['leadId'],
+      properties: {
+        leadId: { type: 'STRING', description: 'UUID of the outreach lead to convert.' },
+        createDraftQuote: {
+          type: 'BOOLEAN',
+          description: 'When true, also creates a draft quote in the appropriate currency.',
+        },
+        quoteTitle: { type: 'STRING' },
+        quoteItems: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            required: ['description', 'amountMajor'],
+            properties: {
+              description: { type: 'STRING' },
+              amountMajor: { type: 'NUMBER', description: 'Major currency amount (e.g. 35000 INR or 2800 USD).' },
+              currency: { type: 'STRING', enum: ['INR', 'USD'] },
+            },
+          },
+        },
+      },
+    },
+    argsSchema: convertLeadToClientSchema,
+    summarize: (args) =>
+      `Convert outreach lead ${String(args.leadId).slice(0, 8)} to client${args.createDraftQuote ? ' with draft quote' : ''}`,
+    async execute(rawArgs, { db, auth }) {
+      if (!hasPermission(auth.permissions, 'clients.create')) {
+        throw new Error('Forbidden: missing clients.create permission');
+      }
+      const args = convertLeadToClientSchema.parse(rawArgs);
+      const canCreateQuote = auth.member.isOwner || hasPermission(auth.permissions, 'quotes.manage');
+      return convertOutreachLeadToClient(db, {
+        leadId: args.leadId,
+        actorMemberId: auth.member.id,
+        createDraftQuote: args.createDraftQuote,
+        canCreateQuote,
+        quoteTitle: args.quoteTitle,
+        quoteItems: args.quoteItems,
+      });
     },
   },
 ];

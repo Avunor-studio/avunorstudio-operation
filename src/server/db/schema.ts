@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { OutreachAuditSummary, OutreachSkillStep } from '../../shared/types.js';
 
 // ---------------------------------------------------------------------------
 // 1. Identity & Discord-style RBAC
@@ -642,5 +643,163 @@ export const socialPosts = pgTable(
     index('social_posts_channel_status_idx').on(table.channelId, table.status),
     index('social_posts_status_scheduled_idx').on(table.status, table.scheduledFor),
     index('social_posts_external_id_idx').on(table.externalId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 8. Automated Outreach & Skills Engine
+// ---------------------------------------------------------------------------
+
+export const outreachSkills = pgTable(
+  'outreach_skills',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull(),
+    segment: text('segment').notNull().default('local_business'), // local_business | global_saas | global_founder | custom
+    channel: text('channel').notNull().default('multi'), // email | instagram_dm | linkedin_dm | whatsapp_script | multi
+    description: text('description'),
+    systemPrompt: text('system_prompt').notNull().default(''),
+    sequenceStepsJson: jsonb('sequence_steps_json').$type<OutreachSkillStep[]>().notNull().default([]),
+    portfolioLinksJson: jsonb('portfolio_links_json').$type<string[]>().notNull().default([]),
+    isSystem: boolean('is_system').notNull().default(false),
+    isActive: boolean('is_active').notNull().default(true),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('outreach_skills_segment_active_idx').on(table.segment, table.isActive),
+  ],
+);
+
+export const outreachCampaigns = pgTable(
+  'outreach_campaigns',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    name: text('name').notNull(),
+    skillId: uuid('skill_id').references(() => outreachSkills.id, { onDelete: 'set null' }),
+    segment: text('segment').notNull().default('local_business'), // local_business | global_saas | global_founder | custom
+    status: text('status').notNull().default('draft'), // draft | active | paused | completed
+    sendMode: text('send_mode').notNull().default('approval_required'), // approval_required | auto_send
+    fromName: text('from_name'),
+    fromEmail: text('from_email'),
+    replyToEmail: text('reply_to_email'),
+    dailyLimit: integer('daily_limit').notNull().default(25),
+    sendWindowStartHour: integer('send_window_start_hour').notNull().default(9),
+    sendWindowEndHour: integer('send_window_end_hour').notNull().default(19),
+    timezone: text('timezone').notNull().default('Asia/Kolkata'),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('outreach_campaigns_status_idx').on(table.status),
+    index('outreach_campaigns_skill_id_idx').on(table.skillId),
+  ],
+);
+
+export const outreachLeads = pgTable(
+  'outreach_leads',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    campaignId: uuid('campaign_id').references(() => outreachCampaigns.id, { onDelete: 'set null' }),
+    companyName: text('company_name').notNull(),
+    contactName: text('contact_name'),
+    contactTitle: text('contact_title'),
+    email: text('email'),
+    phone: text('phone'),
+    websiteUrl: text('website_url'),
+    instagramHandle: text('instagram_handle'),
+    linkedinUrl: text('linkedin_url'),
+    city: text('city'),
+    country: text('country'),
+    segment: text('segment').notNull().default('local_business'),
+    source: text('source').notNull().default('manual'),
+    stage: text('stage').notNull().default('new'),
+    auditSummaryJson: jsonb('audit_summary_json').$type<OutreachAuditSummary | null>(),
+    aiScore: integer('ai_score').notNull().default(0),
+    notes: text('notes'),
+    lastReplyText: text('last_reply_text'),
+    lastReplyIntent: text('last_reply_intent'),
+    convertedClientId: uuid('converted_client_id').references(() => clients.id, { onDelete: 'set null' }),
+    externalSellbirdId: text('external_sellbird_id'),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('outreach_leads_campaign_id_idx').on(table.campaignId),
+    index('outreach_leads_stage_idx').on(table.stage),
+    index('outreach_leads_segment_idx').on(table.segment),
+    index('outreach_leads_email_idx').on(table.email),
+    index('outreach_leads_website_url_idx').on(table.websiteUrl),
+  ],
+);
+
+export const outreachMessages = pgTable(
+  'outreach_messages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    leadId: uuid('lead_id')
+      .notNull()
+      .references(() => outreachLeads.id, { onDelete: 'cascade' }),
+    campaignId: uuid('campaign_id').references(() => outreachCampaigns.id, { onDelete: 'set null' }),
+    skillId: uuid('skill_id').references(() => outreachSkills.id, { onDelete: 'set null' }),
+    stepNumber: integer('step_number').notNull().default(1),
+    channel: text('channel').notNull().default('email'),
+    subject: text('subject'),
+    bodyText: text('body_text').notNull(),
+    bodyHtml: text('body_html'),
+    status: text('status').notNull().default('draft'),
+    scheduledFor: timestamp('scheduled_for', { withTimezone: true }),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    provider: text('provider').default('resend'),
+    providerMessageId: text('provider_message_id'),
+    unsubscribeToken: text('unsubscribe_token'),
+    errorMessage: text('error_message'),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    approvedBy: uuid('approved_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('outreach_messages_lead_step_idx').on(table.leadId, table.stepNumber),
+    index('outreach_messages_status_scheduled_idx').on(table.status, table.scheduledFor),
+    index('outreach_messages_campaign_status_idx').on(table.campaignId, table.status),
+    uniqueIndex('outreach_messages_unsubscribe_token_idx').on(table.unsubscribeToken),
+  ],
+);
+
+export const outreachSuppressions = pgTable(
+  'outreach_suppressions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    email: text('email').unique(),
+    domain: text('domain'),
+    reason: text('reason').notNull().default('unsubscribed'),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('outreach_suppressions_domain_idx').on(table.domain),
+  ],
+);
+
+export const outreachDiscoveryRuns = pgTable(
+  'outreach_discovery_runs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    query: text('query').notNull(),
+    location: text('location'),
+    segment: text('segment').notNull().default('local_business'),
+    source: text('source').notNull(),
+    resultsFound: integer('results_found').notNull().default(0),
+    leadsImported: integer('leads_imported').notNull().default(0),
+    createdBy: uuid('created_by').references(() => teamMembers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('outreach_discovery_runs_created_at_idx').on(table.createdAt),
   ],
 );

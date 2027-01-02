@@ -25,11 +25,13 @@ import {
 } from './routes/social.js';
 import { mcpRoute } from './routes/mcp.js';
 import { auditRoutes } from './routes/audit.js';
+import { outreachRoutes } from './routes/outreach.js';
 import documentsRoute from './routes/documents.js';
 import publicRoute from './routes/public.js';
 import agentRoute from './routes/agent.js';
 import { runDailyAlerts } from './cron/daily-alerts.js';
 import { publishDueSocialPosts } from './cron/publish-social.js';
+import { sendDueOutreachMessages } from './cron/send-outreach.js';
 
 const app = new Hono<AppEnv>();
 
@@ -114,6 +116,7 @@ const v1Prefixes = [
   '/api/v1/expenses',
   '/api/v1/contracts',
   '/api/v1/social',
+  '/api/v1/outreach',
   '/api/v1/settings',
   '/api/v1/audit-logs',
   '/api/v1/agent',
@@ -136,6 +139,7 @@ app.route('/api/v1/documents', documentsRoute);
 app.route('/api/v1/expenses', expensesRoutes);
 app.route('/api/v1/contracts', contractsRoutes);
 app.route('/api/v1/social', socialRoutes);
+app.route('/api/v1/outreach', outreachRoutes);
 app.route('/api/v1/settings', settingsRoutes);
 app.route('/api/v1/audit-logs', auditRoutes);
 app.route('/api/v1/agent', agentRoute);
@@ -156,18 +160,46 @@ app.get('/api/cron/daily-alerts', async (c) => {
   }
 
   const db = createDb(c.env.DATABASE_URL);
-  const [alerts, social] = await Promise.all([
+  const [alerts, social, outreach] = await Promise.all([
     runDailyAlerts(db, c.env),
     publishDueSocialPosts(db, c.env),
+    sendDueOutreachMessages(db, c.env),
   ]);
   console.log(
     JSON.stringify({
       message: 'cron_daily_alerts_complete',
       ...alerts,
       social,
+      outreach,
     }),
   );
-  return c.json({ ok: true, ...alerts, social });
+  return c.json({ ok: true, ...alerts, social, outreach });
+});
+
+// Dedicated Outreach Drip Sender Cron
+app.get('/api/cron/send-outreach', async (c) => {
+  const cronSecret = c.env.CRON_SECRET?.trim();
+  if (cronSecret) {
+    const authHeader = c.req.header('authorization') ?? '';
+    const expected = `Bearer ${cronSecret}`;
+    if (!timingSafeEqual(authHeader, expected)) {
+      return c.json({ error: 'Unauthorized cron request' }, 401);
+    }
+  }
+
+  if (!c.env.DATABASE_URL) {
+    return c.json({ error: 'Database is not configured (missing DATABASE_URL)' }, 503);
+  }
+
+  const db = createDb(c.env.DATABASE_URL);
+  const summary = await sendDueOutreachMessages(db, c.env);
+  console.log(
+    JSON.stringify({
+      message: 'cron_send_outreach_complete',
+      ...summary,
+    }),
+  );
+  return c.json({ ok: true, ...summary });
 });
 
 // Dedicated Social Scheduled Publisher Cron (for 5-15 min Buffer-style triggers)

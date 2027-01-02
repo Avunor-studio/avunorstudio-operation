@@ -1,3 +1,21 @@
+import type {
+  OutreachCampaignDTO,
+  OutreachCampaignStatus,
+  OutreachChannel,
+  OutreachDiscoveryRunDTO,
+  OutreachLeadDTO,
+  OutreachLeadStage,
+  OutreachMessageDTO,
+  OutreachMessageStatus,
+  OutreachOverviewDTO,
+  OutreachReplyIntent,
+  OutreachSegment,
+  OutreachSendMode,
+  OutreachSkillDTO,
+  OutreachSkillStep,
+  OutreachSuppressionDTO,
+} from '../../shared/types';
+
 export const DEV_ROLE_STORAGE_KEY = 'avunor_ops_dev_role';
 
 export type TokenGetter = () => Promise<string | null>;
@@ -253,3 +271,315 @@ export function extractList<T>(payload: T[] | Record<string, unknown>, key: stri
   const candidate = payload[key];
   return Array.isArray(candidate) ? (candidate as T[]) : [];
 }
+
+// ---------------------------------------------------------------------------
+// Outreach & Skills Engine API Client
+// ---------------------------------------------------------------------------
+
+export interface OutreachConfigDTO {
+  resendConfigured: boolean;
+  outreachFromEmail: string | null;
+  fallbackFromEmail: string;
+  usingSecondaryDomain: boolean;
+  googlePlacesConfigured: boolean;
+  serperConfigured: boolean;
+  sellbirdConfigured: boolean;
+  mcpUrl: string;
+}
+
+export interface OutreachOverviewResponse {
+  overview: OutreachOverviewDTO;
+  config: OutreachConfigDTO;
+}
+
+export interface OutreachSkillInput {
+  name: string;
+  slug?: string;
+  segment: OutreachSegment;
+  channel: OutreachChannel;
+  description?: string | null;
+  systemPrompt: string;
+  sequenceSteps: OutreachSkillStep[];
+  portfolioLinks: string[];
+  isActive?: boolean;
+}
+
+export interface OutreachCampaignInput {
+  name: string;
+  skillId?: string | null;
+  segment: OutreachSegment;
+  status?: OutreachCampaignStatus;
+  sendMode?: OutreachSendMode;
+  fromName?: string | null;
+  fromEmail?: string | null;
+  replyToEmail?: string | null;
+  dailyLimit?: number;
+  sendWindowStartHour?: number;
+  sendWindowEndHour?: number;
+  timezone?: string;
+}
+
+export interface OutreachLeadInput {
+  campaignId?: string | null;
+  companyName: string;
+  contactName?: string | null;
+  contactTitle?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  websiteUrl?: string | null;
+  instagramHandle?: string | null;
+  linkedinUrl?: string | null;
+  city?: string | null;
+  country?: string | null;
+  segment: OutreachSegment;
+  source?: string;
+  stage?: OutreachLeadStage;
+  notes?: string | null;
+}
+
+export interface OutreachReplyAnalysis {
+  intent: OutreachReplyIntent;
+  summary: string;
+  suggestedReply: string;
+  suggestedQuoteTitle: string;
+  suggestedQuoteItems: Array<{
+    description: string;
+    amountMajor: number;
+    currency: 'INR' | 'USD';
+  }>;
+  usedProvider: 'gemini' | 'openai' | 'template';
+}
+
+export interface OutreachDripRunResult {
+  scanned: number;
+  sent: number;
+  skippedSuppressed: number;
+  skippedReplied: number;
+  skippedCap: number;
+  skippedWindow: number;
+  failed: number;
+  details: string[];
+}
+
+export interface OutreachDiscoverResponse {
+  configuredProviders: {
+    googlePlaces: boolean;
+    serper: boolean;
+  };
+  imported: OutreachLeadDTO[];
+  skippedDuplicates: number;
+  skippedSuppressed: number;
+  rawFound: number;
+  notice?: string;
+}
+
+export interface OutreachImportCsvResponse {
+  imported: OutreachLeadDTO[];
+  skippedDuplicates: number;
+  skippedSuppressed: number;
+  runId: string;
+}
+
+export interface OutreachGenerateResponse {
+  messages: OutreachMessageDTO[];
+  usedProvider: 'gemini' | 'openai' | 'template';
+}
+
+export interface OutreachReplyResponse {
+  lead: OutreachLeadDTO;
+  cancelledCount: number;
+  analysis?: OutreachReplyAnalysis;
+}
+
+export interface OutreachConvertResponse {
+  lead: OutreachLeadDTO;
+  clientId: string;
+  documentId?: string | null;
+}
+
+export interface OutreachPushSellbirdResponse {
+  ok: boolean;
+  configured: boolean;
+  pushed: number;
+  failed: number;
+  detail: string;
+}
+
+export interface OutreachLeadFilters {
+  segment?: OutreachSegment | '';
+  stage?: OutreachLeadStage | '';
+  campaignId?: string;
+  search?: string;
+}
+
+export interface OutreachMessageFilters {
+  channel?: Exclude<OutreachChannel, 'multi'> | '';
+  status?: OutreachMessageStatus | '';
+  campaignId?: string;
+  leadId?: string;
+}
+
+function toQueryString(params: Record<string, string | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v && v.trim()) sp.set(k, v.trim());
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : '';
+}
+
+export const outreachApi = {
+  getOverview: () => apiFetch<OutreachOverviewResponse>('/api/v1/outreach/overview'),
+
+  listSkills: () => apiFetch<{ skills: OutreachSkillDTO[] }>('/api/v1/outreach/skills'),
+  createSkill: (payload: OutreachSkillInput) =>
+    apiFetch<{ skill: OutreachSkillDTO }>('/api/v1/outreach/skills', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSkill: (id: string, payload: Partial<OutreachSkillInput>) =>
+    apiFetch<{ skill: OutreachSkillDTO }>(`/api/v1/outreach/skills/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteSkill: (id: string) =>
+    apiFetch<{ deleted: true }>(`/api/v1/outreach/skills/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listCampaigns: () => apiFetch<{ campaigns: OutreachCampaignDTO[] }>('/api/v1/outreach/campaigns'),
+  createCampaign: (payload: OutreachCampaignInput) =>
+    apiFetch<{ campaign: OutreachCampaignDTO }>('/api/v1/outreach/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateCampaign: (id: string, payload: Partial<OutreachCampaignInput>) =>
+    apiFetch<{ campaign: OutreachCampaignDTO }>(`/api/v1/outreach/campaigns/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteCampaign: (id: string) =>
+    apiFetch<{ deleted: true }>(`/api/v1/outreach/campaigns/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listLeads: (filters: OutreachLeadFilters = {}) =>
+    apiFetch<{ leads: OutreachLeadDTO[] }>(
+      `/api/v1/outreach/leads${toQueryString({
+        segment: filters.segment,
+        stage: filters.stage,
+        campaignId: filters.campaignId,
+        search: filters.search,
+      })}`,
+    ),
+  createLead: (payload: OutreachLeadInput) =>
+    apiFetch<{ lead: OutreachLeadDTO }>('/api/v1/outreach/leads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateLead: (id: string, payload: Partial<OutreachLeadInput>) =>
+    apiFetch<{ lead: OutreachLeadDTO }>(`/api/v1/outreach/leads/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteLead: (id: string) =>
+    apiFetch<{ deleted: true }>(`/api/v1/outreach/leads/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  importCsv: (payload: { csvText: string; defaultSegment: OutreachSegment; campaignId?: string }) =>
+    apiFetch<OutreachImportCsvResponse>('/api/v1/outreach/leads/import-csv', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  discoverLeads: (payload: {
+    query: string;
+    location?: string;
+    segment: OutreachSegment;
+    limit?: number;
+    campaignId?: string;
+  }) =>
+    apiFetch<OutreachDiscoverResponse>('/api/v1/outreach/leads/discover', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  auditLead: (id: string) =>
+    apiFetch<{ lead: OutreachLeadDTO }>(`/api/v1/outreach/leads/${encodeURIComponent(id)}/audit`, {
+      method: 'POST',
+    }),
+  generateSequence: (id: string, payload: { skillId: string; campaignId?: string }) =>
+    apiFetch<OutreachGenerateResponse>(`/api/v1/outreach/leads/${encodeURIComponent(id)}/generate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  logReply: (id: string, payload: { replyText: string; runAiClassifier?: boolean }) =>
+    apiFetch<OutreachReplyResponse>(`/api/v1/outreach/leads/${encodeURIComponent(id)}/reply`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  convertLead: (
+    id: string,
+    payload: {
+      createDraftQuote?: boolean;
+      quoteTitle?: string;
+      quoteItems?: Array<{ description: string; amountMajor: number; currency?: 'INR' | 'USD' }>;
+    },
+  ) =>
+    apiFetch<OutreachConvertResponse>(`/api/v1/outreach/leads/${encodeURIComponent(id)}/convert`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  downloadSellbirdCsv: () =>
+    downloadBlob('/api/v1/outreach/leads/export-sellbird', 'avunor-sellbird-leads.csv'),
+  pushSellbird: (leadIds: string[]) =>
+    apiFetch<OutreachPushSellbirdResponse>('/api/v1/outreach/leads/push-sellbird', {
+      method: 'POST',
+      body: JSON.stringify({ leadIds }),
+    }),
+
+  listMessages: (filters: OutreachMessageFilters = {}) =>
+    apiFetch<{ messages: OutreachMessageDTO[] }>(
+      `/api/v1/outreach/messages${toQueryString({
+        channel: filters.channel,
+        status: filters.status,
+        campaignId: filters.campaignId,
+        leadId: filters.leadId,
+      })}`,
+    ),
+  updateMessage: (id: string, payload: { subject?: string | null; bodyText?: string; scheduledFor?: string | null }) =>
+    apiFetch<{ message: OutreachMessageDTO }>(`/api/v1/outreach/messages/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  approveMessage: (id: string) =>
+    apiFetch<{ message: OutreachMessageDTO }>(`/api/v1/outreach/messages/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+    }),
+  markMessageSent: (id: string) =>
+    apiFetch<{ message: OutreachMessageDTO }>(`/api/v1/outreach/messages/${encodeURIComponent(id)}/mark-sent`, {
+      method: 'POST',
+    }),
+  deleteMessage: (id: string) =>
+    apiFetch<{ deleted: true }>(`/api/v1/outreach/messages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  runDrip: (payload: { campaignId?: string; ignoreWindow?: boolean } = {}) =>
+    apiFetch<{ result: OutreachDripRunResult }>('/api/v1/outreach/drip/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listSuppressions: () => apiFetch<{ suppressions: OutreachSuppressionDTO[] }>('/api/v1/outreach/suppressions'),
+  createSuppression: (payload: { email?: string; domain?: string; reason?: string; notes?: string }) =>
+    apiFetch<{ suppression: OutreachSuppressionDTO }>('/api/v1/outreach/suppressions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteSuppression: (id: string) =>
+    apiFetch<{ deleted: true }>(`/api/v1/outreach/suppressions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listDiscoveryRuns: () => apiFetch<{ runs: OutreachDiscoveryRunDTO[] }>('/api/v1/outreach/discovery-runs'),
+};

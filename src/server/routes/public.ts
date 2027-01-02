@@ -20,6 +20,9 @@ import {
   contracts,
   documentItems,
   documents,
+  outreachLeads,
+  outreachMessages,
+  outreachSuppressions,
   payments,
   studioSettings,
 } from '../db/schema.js';
@@ -28,6 +31,7 @@ import type { AppEnv } from '../lib/context.js';
 import { buildUpiUri } from '../services/gst.js';
 import { loadStudioLogo, renderContractPdf, renderDocumentPdf } from '../services/pdf.js';
 import { encodeQrMatrix, qrMatrixToSvg } from '../services/qr.js';
+import { and, inArray } from 'drizzle-orm';
 
 const signContractSchema = z.object({
   signerName: z.string().trim().min(2).max(160),
@@ -659,6 +663,209 @@ publicRoute.get('/contract/:token/pdf', async (c) => {
       'Cache-Control': 'private, max-age=300',
     },
   });
+});
+
+function escapeHtmlBasic(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderUnsubscribeHtml(title: string, message: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtmlBasic(title)} — Avunor Studio</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #fafafa; color: #18181b; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
+    .card { max-width: 440px; width: 100%; background: #ffffff; border: 1px solid #e4e4e7; border-radius: 12px; padding: 32px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+    h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+    p { margin: 0; font-size: 14px; line-height: 1.6; color: #52525b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>${escapeHtmlBasic(title)}</h1>
+    <p>${escapeHtmlBasic(message)}</p>
+  </div>
+</body>
+</html>`;
+}
+
+async function processOutreachUnsubscribe(
+  db: AppEnv['Variables']['db'],
+  token: string,
+): Promise<{ found: boolean; email: string | null }> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return { found: false, email: null };
+
+  const [msg] = await db
+    .select({
+      id: outreachMessages.id,
+      leadId: outreachMessages.leadId,
+    })
+    .from(outreachMessages)
+    .where(eq(outreachMessages.unsubscribeToken, cleanToken))
+    .limit(1);
+
+  if (!msg) return { found: false, email: null };
+
+  const [lead] = await db
+    .select({
+      id: outreachLeads.id,
+      email: outreachLeads.email,
+    })
+    .from(outreachLeads)
+    .where(eq(outreachLeads.id, msg.leadId))
+    .limit(1);
+
+  const email = lead?.email?.trim().toLowerCase() || null;
+
+  if (email) {
+    await db
+      .insert(outreachSuppressions)
+      .values({
+        email,
+        reason: 'unsubscribed',
+        notes: 'Unsubscribed via email link',
+      })
+      .onConflictDoNothing({ target: outreachSuppressions.email });
+  }
+
+  await db
+    .update(outreachLeads)
+    .set({ stage: 'suppressed', updatedAt: new Date() })
+    .where(eq(outreachLeads.id, msg.leadId));
+
+  await db
+    .update(outreachMessages)
+    .set({
+      status: 'cancelled',
+      errorMessage: 'Cancelled automatically (unsubscribed)',
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(outreachMessages.leadId, msg.leadId),
+        eq(outreachMessages.channel, 'email'),
+        inArray(outreachMessages.status, ['draft', 'approved', 'scheduled']),
+      ),
+    );
+
+  return { found: true, email };
+}
+
+// GET /api/public/outreach/unsubscribe/:token
+publicRoute.get('/outreach/unsubscribe/:token', async (c) => {
+  const db = c.get('db');
+  const token = c.req.param('token');
+  const result = await processOutreachUnsubscribe(db, token);
+
+  if (!result.found) {
+    return c.html(
+      renderUnsubscribeHtml(
+        'Link expired or invalid',
+        'This unsubscribe link is no longer valid or has already expired. If you still wish to opt out, simply reply to the email.',
+      ),
+      404,
+    );
+  }
+
+  const label = result.email
+    ? `${result.email} has been unsubscribed from future outreach from Avunor Studio.`
+    : 'You have been unsubscribed from future outreach from Avunor Studio.';
+
+  return c.html(renderUnsubscribeHtml('You are unsubscribed', label), 200);
+});
+
+// POST /api/public/outreach/unsubscribe/:token (RFC 8058 One-Click List-Unsubscribe-Post)
+publicRoute.post('/outreach/unsubscribe/:token', async (c) => {
+  const db = c.get('db');
+  const token = c.req.param('token');
+  const result = await processOutreachUnsubscribe(db, token);
+
+  if (!result.found) {
+    return c.json({ ok: false, error: 'Unsubscribe link expired or invalid' }, 404);
+  }
+
+  return c.json({ ok: true }, 200);
+});
+
+// POST /api/public/outreach/webhook/resend
+publicRoute.post('/outreach/webhook/resend', async (c) => {
+  const db = c.get('db');
+
+  let payload: unknown;
+  try {
+    payload = await c.req.json();
+  } catch {
+    return c.json({ received: true }, 200);
+  }
+
+  if (payload && typeof payload === 'object') {
+    const evt = payload as {
+      type?: unknown;
+      data?: { to?: unknown };
+    };
+    const eventType = typeof evt.type === 'string' ? evt.type : '';
+    if (eventType === 'email.bounced' || eventType === 'email.complained') {
+      const reason = eventType === 'email.complained' ? 'complained' : 'bounced';
+      const rawTo = evt.data?.to;
+      const recipients = Array.isArray(rawTo)
+        ? rawTo.filter((v): v is string => typeof v === 'string')
+        : typeof rawTo === 'string'
+          ? [rawTo]
+          : [];
+
+      for (const recipient of recipients) {
+        const email = recipient.trim().toLowerCase();
+        if (!email || !email.includes('@')) continue;
+
+        await db
+          .insert(outreachSuppressions)
+          .values({
+            email,
+            reason,
+            notes: `Auto-suppressed via Resend webhook (${eventType})`,
+          })
+          .onConflictDoNothing({ target: outreachSuppressions.email });
+
+        const matchingLeads = await db
+          .select({ id: outreachLeads.id })
+          .from(outreachLeads)
+          .where(eq(outreachLeads.email, email));
+
+        if (matchingLeads.length > 0) {
+          const leadIds = matchingLeads.map((l) => l.id);
+          await db
+            .update(outreachLeads)
+            .set({ stage: 'suppressed', updatedAt: new Date() })
+            .where(inArray(outreachLeads.id, leadIds));
+
+          await db
+            .update(outreachMessages)
+            .set({
+              status: 'cancelled',
+              errorMessage: `Cancelled automatically (${reason})`,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                inArray(outreachMessages.leadId, leadIds),
+                eq(outreachMessages.channel, 'email'),
+                inArray(outreachMessages.status, ['draft', 'approved', 'scheduled']),
+              ),
+            );
+        }
+      }
+    }
+  }
+
+  return c.json({ received: true }, 200);
 });
 
 export default publicRoute;

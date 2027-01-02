@@ -7,6 +7,7 @@ import { ClientsPage } from './pages/Clients';
 import { ProjectsPage } from './pages/Projects';
 import { TasksPage } from './pages/Tasks';
 import { SocialPage } from './pages/Social';
+import { OutreachPage } from './pages/Outreach';
 import { QuotesInvoicesPage } from './pages/QuotesInvoices';
 import { RenewalsPage } from './pages/Renewals';
 import { ExpensesPage } from './pages/Expenses';
@@ -62,6 +63,7 @@ function InternalWorkspace() {
         <Route path="/expenses" element={<ExpensesPage />} />
         <Route path="/contracts" element={<ContractsPage />} />
         <Route path="/social" element={<SocialPage />} />
+        <Route path="/outreach" element={<OutreachPage />} />
         <Route path="/roles" element={<RolesPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

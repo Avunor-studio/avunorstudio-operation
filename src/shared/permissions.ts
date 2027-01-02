@@ -81,6 +81,17 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    id: 'outreach',
+    label: 'Outreach & Skills',
+    description: 'Automated lead discovery, outreach playbooks, and sequences.',
+    permissions: [
+      { key: 'outreach.view', label: 'View outreach', description: 'View outreach leads, campaigns, scripts, and metrics.' },
+      { key: 'outreach.manage', label: 'Manage outreach', description: 'Discover/import leads, run website audits, edit campaigns, and convert leads to clients.' },
+      { key: 'outreach.send', label: 'Send outreach', description: 'Approve and send email sequences, toggle auto-send, and manage DNC suppressions.' },
+      { key: 'outreach.skills', label: 'Manage outreach skills', description: 'Create, edit, and delete Outreach Skills playbooks.' },
+    ],
+  },
+  {
     id: 'agent',
     label: 'AI Agent',
     description: 'Use the studio operations assistant and approve actions.',
@@ -129,6 +140,10 @@ export const ALL_PERMISSIONS = [
   'contracts.manage',
   'social.view',
   'social.publish',
+  'outreach.view',
+  'outreach.manage',
+  'outreach.send',
+  'outreach.skills',
   'agent.use',
   'agent.approve_writes',
   'roles.manage',
@@ -223,6 +238,8 @@ export const DEFAULT_ROLE_PRESETS: readonly RolePreset[] = [
       'contracts.view',
       'social.view',
       'social.publish',
+      'outreach.view',
+      'outreach.manage',
       'agent.use',
     ],
     denyPermissions: ['profit.view'],
@@ -244,6 +261,7 @@ export const DEFAULT_ROLE_PRESETS: readonly RolePreset[] = [
       'clients.view_contacts',
       'finance.view_dashboard',
       'profit.view',
+      'outreach.view',
     ],
   },
   {
@@ -265,6 +283,7 @@ export const DEFAULT_ROLE_PRESETS: readonly RolePreset[] = [
       'expenses.view',
       'profit.view',
       'contracts.view',
+      'outreach.view',
     ],
   },
 ] as const;

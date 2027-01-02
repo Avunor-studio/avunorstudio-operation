@@ -566,3 +566,196 @@ export interface InstagramMediaDTO {
   likeCount: number;
   commentCount: number;
 }
+
+// ---------------------------------------------------------------------------
+// Automated Outreach & Skills Engine
+// ---------------------------------------------------------------------------
+
+export type OutreachSegment = 'local_business' | 'global_saas' | 'global_founder' | 'custom';
+export type OutreachChannel = 'email' | 'instagram_dm' | 'linkedin_dm' | 'whatsapp_script' | 'multi';
+export type OutreachLeadStage =
+  | 'new'
+  | 'audited'
+  | 'drafted'
+  | 'queued'
+  | 'contacted'
+  | 'replied'
+  | 'interested'
+  | 'converted'
+  | 'not_interested'
+  | 'suppressed';
+export type OutreachMessageStatus =
+  | 'draft'
+  | 'approved'
+  | 'scheduled'
+  | 'sending'
+  | 'sent'
+  | 'failed'
+  | 'cancelled'
+  | 'skipped';
+export type OutreachCampaignStatus = 'draft' | 'active' | 'paused' | 'completed';
+export type OutreachSendMode = 'approval_required' | 'auto_send';
+export type OutreachReplyIntent = 'interested' | 'pricing' | 'objection' | 'later' | 'unsubscribe';
+
+export interface OutreachSkillStep {
+  stepNumber: number;
+  dayOffset: number;
+  channel: Exclude<OutreachChannel, 'multi'>;
+  goal: string;
+  instructions: string;
+  subjectHint?: string;
+}
+
+export interface OutreachSkillDTO {
+  id: string;
+  slug: string;
+  name: string;
+  segment: OutreachSegment;
+  channel: OutreachChannel;
+  description: string | null;
+  systemPrompt: string;
+  sequenceSteps: OutreachSkillStep[];
+  portfolioLinks: string[];
+  isSystem: boolean;
+  isActive: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutreachAuditSummary {
+  url: string;
+  reachable: boolean;
+  httpStatus: number | null;
+  loadTimeMs: number | null;
+  title: string | null;
+  hasMetaDescription: boolean;
+  hasViewport: boolean;
+  hasSsl: boolean;
+  hasOgTags: boolean;
+  hasClearCta: boolean;
+  hasSchemaMarkup: boolean;
+  hasBookingOrForm: boolean;
+  techHints: string[];
+  issues: string[];
+  opportunities: string[];
+  pitchAngle: string;
+  score: number;
+  auditedAt: string;
+}
+
+export interface OutreachCampaignDTO {
+  id: string;
+  name: string;
+  skillId: string | null;
+  skillName?: string | null;
+  segment: OutreachSegment;
+  status: OutreachCampaignStatus;
+  sendMode: OutreachSendMode;
+  fromName: string | null;
+  fromEmail: string | null;
+  replyToEmail: string | null;
+  dailyLimit: number;
+  sendWindowStartHour: number;
+  sendWindowEndHour: number;
+  timezone: string;
+  leadCount?: number;
+  sentCount?: number;
+  repliedCount?: number;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutreachLeadDTO {
+  id: string;
+  campaignId: string | null;
+  campaignName?: string | null;
+  companyName: string;
+  contactName: string | null;
+  contactTitle: string | null;
+  email: string | null;
+  phone: string | null;
+  websiteUrl: string | null;
+  instagramHandle: string | null;
+  linkedinUrl: string | null;
+  city: string | null;
+  country: string | null;
+  segment: OutreachSegment;
+  source: string;
+  stage: OutreachLeadStage;
+  auditSummary: OutreachAuditSummary | null;
+  aiScore: number;
+  notes: string | null;
+  lastReplyText: string | null;
+  lastReplyIntent: OutreachReplyIntent | string | null;
+  convertedClientId: string | null;
+  externalSellbirdId: string | null;
+  messageCount?: number;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutreachMessageDTO {
+  id: string;
+  leadId: string;
+  leadCompanyName?: string | null;
+  leadEmail?: string | null;
+  campaignId: string | null;
+  campaignName?: string | null;
+  skillId: string | null;
+  stepNumber: number;
+  channel: Exclude<OutreachChannel, 'multi'>;
+  subject: string | null;
+  bodyText: string;
+  bodyHtml: string | null;
+  status: OutreachMessageStatus;
+  scheduledFor: string | null;
+  sentAt: string | null;
+  provider: string | null;
+  providerMessageId: string | null;
+  unsubscribeToken: string | null;
+  errorMessage: string | null;
+  createdBy: string | null;
+  approvedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutreachSuppressionDTO {
+  id: string;
+  email: string | null;
+  domain: string | null;
+  reason: string;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface OutreachDiscoveryRunDTO {
+  id: string;
+  query: string;
+  location: string | null;
+  segment: OutreachSegment;
+  source: string;
+  resultsFound: number;
+  leadsImported: number;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface OutreachOverviewDTO {
+  totalLeads: number;
+  auditedLeads: number;
+  queuedMessages: number;
+  pendingApprovalMessages: number;
+  sentToday: number;
+  totalSent: number;
+  repliedLeads: number;
+  interestedLeads: number;
+  convertedClients: number;
+  suppressedCount: number;
+  activeCampaigns: number;
+  activeSkills: number;
+  stageCounts: Record<OutreachLeadStage, number>;
+}

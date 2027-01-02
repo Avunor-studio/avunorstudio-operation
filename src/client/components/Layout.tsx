@@ -10,6 +10,7 @@ import {
   Menu,
   ReceiptIndianRupee,
   RefreshCw,
+  Send,
   Settings,
   Shield,
   Sparkles,
@@ -61,6 +62,13 @@ const NAV_ITEMS: readonly NavItem[] = [
     shortLabel: 'Social',
     icon: Video,
     anyOf: ['social.view'],
+  },
+  {
+    to: '/outreach',
+    label: 'Outreach',
+    shortLabel: 'Outreach',
+    icon: Send,
+    anyOf: ['outreach.view'],
   },
   {
     to: '/roles',

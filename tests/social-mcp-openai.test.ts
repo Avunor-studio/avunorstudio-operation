@@ -171,6 +171,11 @@ describe('Streamable HTTP MCP Server (/api/mcp) & Social Cron', () => {
       'instagram_publish_reel',
       'social_list_queue',
       'avunor_list_tasks',
+      'outreach_list_skills',
+      'outreach_import_leads',
+      'outreach_audit_website',
+      'outreach_generate_sequence',
+      'outreach_list_pipeline',
     ]);
   });
 

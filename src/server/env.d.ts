@@ -26,6 +26,10 @@ declare global {
     MCP_API_TOKEN?: string;
     RESEND_API_KEY?: string;
     EMAIL_FROM?: string;
+    OUTREACH_FROM_EMAIL?: string;
+    GOOGLE_PLACES_API_KEY?: string;
+    SERPER_API_KEY?: string;
+    SELLBIRD_API_KEY?: string;
     WHATSAPP_PHONE_NUMBER_ID?: string;
     WHATSAPP_ACCESS_TOKEN?: string;
     WHATSAPP_TEMPLATE_NAME?: string;

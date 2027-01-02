@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type {
+  OutreachLeadStage,
   SocialPlatform,
   SocialPostStatus,
   TaskColumnStatus,
@@ -12,6 +13,9 @@ import { mapSocialPostRow, publishPostRecord } from '../cron/publish-social.js';
 import { createDb, type Database } from '../db/client.js';
 import {
   clients,
+  outreachLeads,
+  outreachMessages,
+  outreachSkills,
   projectTasks,
   projects,
   socialChannels,
@@ -22,6 +26,17 @@ import type { AppEnv } from '../lib/context.js';
 import { timingSafeEqual } from '../lib/crypto.js';
 import { extractBearerToken, isUuid } from '../middleware/auth.js';
 import { listInstagramChannelMedia } from '../services/instagram.js';
+import { generateOutreachSequenceForLead } from '../services/outreach-ai.js';
+import {
+  auditAndPersistLead,
+  auditProspectWebsite,
+  mapOutreachLeadRow,
+} from '../services/outreach-audit.js';
+import { importOutreachLeads } from '../services/outreach-discovery.js';
+import {
+  ensureDefaultOutreachSkills,
+  mapOutreachSkillRow,
+} from '../services/outreach-skills.js';
 import { listYouTubeChannelVideos, mapSocialChannelRow } from '../services/youtube.js';
 
 const MCP_SERVER_NAME = 'avunor-ops-mcp';
@@ -208,6 +223,133 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
       },
     },
   },
+  {
+    name: 'outreach_list_skills',
+    description:
+      'List active Outreach Skills playbooks (prompts and multi-channel follow-up steps) in Avunor Ops.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        segment: {
+          type: 'string',
+          enum: ['local_business', 'global_saas', 'global_founder', 'custom'],
+          description: 'Optional segment filter.',
+        },
+      },
+    },
+  },
+  {
+    name: 'outreach_import_leads',
+    description:
+      'Import an array of discovered prospect leads (e.g. from OpenSEO or Sellbird) into Avunor Ops with automatic dedupe and suppression checks.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        leads: {
+          type: 'array',
+          description: 'Array of prospect lead objects to import.',
+          items: {
+            type: 'object',
+            properties: {
+              companyName: { type: 'string' },
+              contactName: { type: 'string' },
+              email: { type: 'string' },
+              websiteUrl: { type: 'string' },
+              phone: { type: 'string' },
+              instagramHandle: { type: 'string' },
+              linkedinUrl: { type: 'string' },
+              city: { type: 'string' },
+              country: { type: 'string' },
+              segment: {
+                type: 'string',
+                enum: ['local_business', 'global_saas', 'global_founder', 'custom'],
+              },
+            },
+            required: ['companyName'],
+          },
+        },
+        campaignId: {
+          type: 'string',
+          description: 'Optional campaign UUID to attach imported leads to.',
+        },
+        source: {
+          type: 'string',
+          description: 'Optional source label (default: mcp).',
+        },
+      },
+      required: ['leads'],
+    },
+  },
+  {
+    name: 'outreach_audit_website',
+    description:
+      'Run a live SSRF-safe conversion and SEO audit on a prospect website by leadId (persisted) or standalone url.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        leadId: {
+          type: 'string',
+          description: 'Optional outreach lead UUID to audit and persist.',
+        },
+        url: {
+          type: 'string',
+          description: 'Optional standalone prospect website URL to audit.',
+        },
+      },
+    },
+  },
+  {
+    name: 'outreach_generate_sequence',
+    description:
+      'Run an Outreach Skill playbook on a lead to generate personalized email and DM/WhatsApp sequence drafts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        leadId: {
+          type: 'string',
+          description: 'UUID of the outreach lead.',
+        },
+        skillId: {
+          type: 'string',
+          description: 'UUID of the outreach skill playbook.',
+        },
+        campaignId: {
+          type: 'string',
+          description: 'Optional campaign UUID.',
+        },
+      },
+      required: ['leadId', 'skillId'],
+    },
+  },
+  {
+    name: 'outreach_list_pipeline',
+    description:
+      'List outreach pipeline leads along with stage counts and pending message counts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        segment: {
+          type: 'string',
+          enum: ['local_business', 'global_saas', 'global_founder', 'custom'],
+        },
+        stage: {
+          type: 'string',
+          enum: [
+            'new',
+            'audited',
+            'drafted',
+            'queued',
+            'contacted',
+            'replied',
+            'interested',
+            'converted',
+            'not_interested',
+            'suppressed',
+          ],
+        },
+      },
+    },
+  },
 ] as const;
 
 const listChannelsArgsSchema = z.object({
@@ -252,6 +394,68 @@ const listQueueArgsSchema = z.object({
 const listTasksArgsSchema = z.object({
   projectId: z.string().uuid().optional(),
   columnStatus: z.enum(['todo', 'in_progress', 'client_review', 'done']).optional(),
+});
+
+const outreachSegmentSchema = z.enum([
+  'local_business',
+  'global_saas',
+  'global_founder',
+  'custom',
+]);
+
+const outreachStageSchema = z.enum([
+  'new',
+  'audited',
+  'drafted',
+  'queued',
+  'contacted',
+  'replied',
+  'interested',
+  'converted',
+  'not_interested',
+  'suppressed',
+]);
+
+const outreachListSkillsArgsSchema = z.object({
+  segment: outreachSegmentSchema.optional(),
+});
+
+const outreachImportLeadsArgsSchema = z.object({
+  leads: z
+    .array(
+      z.object({
+        companyName: z.string().trim().min(1).max(200),
+        contactName: z.string().trim().max(160).optional(),
+        email: z.string().trim().email().max(200).optional(),
+        websiteUrl: z.string().trim().max(500).optional(),
+        phone: z.string().trim().max(60).optional(),
+        instagramHandle: z.string().trim().max(120).optional(),
+        linkedinUrl: z.string().trim().max(500).optional(),
+        city: z.string().trim().max(120).optional(),
+        country: z.string().trim().max(120).optional(),
+        segment: outreachSegmentSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+  campaignId: z.string().uuid().optional(),
+  source: z.string().trim().max(80).optional(),
+});
+
+const outreachAuditWebsiteArgsSchema = z.object({
+  leadId: z.string().uuid().optional(),
+  url: z.string().trim().min(3).max(500).optional(),
+});
+
+const outreachGenerateSequenceArgsSchema = z.object({
+  leadId: z.string().uuid(),
+  skillId: z.string().uuid(),
+  campaignId: z.string().uuid().optional(),
+});
+
+const outreachListPipelineArgsSchema = z.object({
+  segment: outreachSegmentSchema.optional(),
+  stage: outreachStageSchema.optional(),
 });
 
 function jsonRpcError(id: JsonRpcId, code: number, message: string, data?: unknown) {
@@ -541,6 +745,132 @@ async function executeMcpTool(
       }));
 
       return { tasks };
+    }
+
+    case 'outreach_list_skills': {
+      const args = outreachListSkillsArgsSchema.parse(rawArgs);
+      await ensureDefaultOutreachSkills(db);
+      const conditions: SQL[] = [eq(outreachSkills.isActive, true)];
+      if (args.segment) conditions.push(eq(outreachSkills.segment, args.segment));
+      const rows = await db
+        .select()
+        .from(outreachSkills)
+        .where(and(...conditions))
+        .orderBy(desc(outreachSkills.isSystem), desc(outreachSkills.updatedAt));
+      return {
+        skills: rows.map(mapOutreachSkillRow),
+      };
+    }
+
+    case 'outreach_import_leads': {
+      const args = outreachImportLeadsArgsSchema.parse(rawArgs);
+      const result = await importOutreachLeads(db, {
+        leads: args.leads.map((lead) => ({
+          companyName: lead.companyName,
+          contactName: lead.contactName ?? null,
+          email: lead.email ?? null,
+          websiteUrl: lead.websiteUrl ?? null,
+          phone: lead.phone ?? null,
+          instagramHandle: lead.instagramHandle ?? null,
+          linkedinUrl: lead.linkedinUrl ?? null,
+          city: lead.city ?? null,
+          country: lead.country ?? null,
+          segment: lead.segment,
+        })),
+        campaignId: args.campaignId ?? null,
+        source: args.source ?? 'mcp',
+        createdBy: null,
+        query: `MCP import (${args.leads.length} lead(s))`,
+      });
+      return result;
+    }
+
+    case 'outreach_audit_website': {
+      const args = outreachAuditWebsiteArgsSchema.parse(rawArgs);
+      if (args.leadId) {
+        const lead = await auditAndPersistLead(db, args.leadId);
+        return { lead, audit: lead.auditSummary };
+      }
+      if (args.url) {
+        const audit = await auditProspectWebsite(args.url);
+        return { audit };
+      }
+      throw new Error('Provide either leadId or url');
+    }
+
+    case 'outreach_generate_sequence': {
+      const args = outreachGenerateSequenceArgsSchema.parse(rawArgs);
+      return generateOutreachSequenceForLead(db, env, {
+        leadId: args.leadId,
+        skillId: args.skillId,
+        campaignId: args.campaignId ?? null,
+        createdBy: null,
+      });
+    }
+
+    case 'outreach_list_pipeline': {
+      const args = outreachListPipelineArgsSchema.parse(rawArgs);
+      const conditions: SQL[] = [];
+      if (args.segment) conditions.push(eq(outreachLeads.segment, args.segment));
+      if (args.stage) conditions.push(eq(outreachLeads.stage, args.stage));
+
+      const [leadRows, allStageRows, pendingMsgRows] = await Promise.all([
+        db
+          .select()
+          .from(outreachLeads)
+          .where(conditions.length > 0 ? and(...conditions) : undefined)
+          .orderBy(desc(outreachLeads.updatedAt))
+          .limit(200),
+        db
+          .select({
+            stage: outreachLeads.stage,
+            count: sql<number>`count(*)`,
+          })
+          .from(outreachLeads)
+          .groupBy(outreachLeads.stage),
+        db
+          .select({
+            status: outreachMessages.status,
+            count: sql<number>`count(*)`,
+          })
+          .from(outreachMessages)
+          .groupBy(outreachMessages.status),
+      ]);
+
+      const stageCounts: Record<OutreachLeadStage, number> = {
+        new: 0,
+        audited: 0,
+        drafted: 0,
+        queued: 0,
+        contacted: 0,
+        replied: 0,
+        interested: 0,
+        converted: 0,
+        not_interested: 0,
+        suppressed: 0,
+      };
+      for (const row of allStageRows) {
+        if (row.stage in stageCounts) {
+          stageCounts[row.stage as OutreachLeadStage] = Number(row.count);
+        }
+      }
+
+      const pendingMessages: Record<string, number> = {
+        draft: 0,
+        approved: 0,
+        scheduled: 0,
+      };
+      for (const row of pendingMsgRows) {
+        if (row.status in pendingMessages) {
+          pendingMessages[row.status] = Number(row.count);
+        }
+      }
+
+      return {
+        stageCounts,
+        pendingMessages,
+        leads: leadRows.map((row) => mapOutreachLeadRow(row)),
+      };
     }
 
     default:
